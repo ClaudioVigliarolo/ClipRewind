@@ -344,7 +344,7 @@ private struct HistoryPanelView: View {
             HStack(spacing: 10) {
                 Image(systemName: "clock.arrow.circlepath").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 34, height: 34).background(LinearGradient(colors: [.indigo, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 11))
-                    .onHover { pointerIsOverInteractiveContent = $0 }
+                    .contentShape(RoundedRectangle(cornerRadius: 11))
                 VStack(alignment: .leading, spacing: 1) {
                     Text("ClipRewind2").font(.system(size: 15, weight: .semibold))
                     Text("CLIPBOARD HISTORY").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.15).foregroundStyle(.secondary)
