@@ -126,11 +126,15 @@ struct ClipboardPreferencesView: View {
     @State private var recording = false
     @State private var maxItemsDraft = ""
     @FocusState private var maxItemsFieldFocused: Bool
+    @AppStorage("ClipRewind2.AutoCloseSeconds") private var autoCloseSeconds = 0
+    @AppStorage("ClipRewind2.FadeOutSeconds") private var fadeOutSeconds = 2
+    let onIdleSettingsChange: () -> Void
 
-    init(manager: ShortcutManager, store: HistoryStore, onInteractiveHover: @escaping (Bool) -> Void = { _ in }) {
+    init(manager: ShortcutManager, store: HistoryStore, onInteractiveHover: @escaping (Bool) -> Void = { _ in }, onIdleSettingsChange: @escaping () -> Void = {}) {
         self.manager = manager
         self.store = store
         self.onInteractiveHover = onInteractiveHover
+        self.onIdleSettingsChange = onIdleSettingsChange
     }
 
     private var maxItemsBinding: Binding<Int> {
@@ -175,6 +179,47 @@ struct ClipboardPreferencesView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 9) {
+                Text("PANEL").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(.secondary)
+                HStack {
+                    Text("Close after inactivity")
+                    Spacer()
+                    Picker("Close after inactivity", selection: $autoCloseSeconds) {
+                        Text("1 second").tag(1)
+                        Text("3 seconds").tag(3)
+                        Text("5 seconds").tag(5)
+                        Text("10 seconds").tag(10)
+                        Text("15 seconds").tag(15)
+                        Text("20 seconds").tag(20)
+                        Text("Never").tag(0)
+                    }
+                    .labelsHidden().pickerStyle(.menu)
+                    .frame(width: 132, alignment: .trailing)
+                    .onHover(perform: onInteractiveHover)
+                    .onChange(of: autoCloseSeconds) { _, value in
+                        if value > 0 { fadeOutSeconds = 2 }
+                        onIdleSettingsChange()
+                    }
+                }
+                HStack {
+                    Text("Fade out")
+                    Spacer()
+                    Picker("Fade out", selection: $fadeOutSeconds) {
+                        Text("No fade").tag(0)
+                        ForEach(1...5, id: \.self) { seconds in Text("\(seconds) seconds").tag(seconds) }
+                    }
+                    .labelsHidden().pickerStyle(.menu)
+                    .frame(width: 132, alignment: .trailing)
+                    .disabled(autoCloseSeconds == 0)
+                    .onHover(perform: onInteractiveHover)
+                    .onChange(of: fadeOutSeconds) { _, _ in onIdleSettingsChange() }
+                }
+                Text("The panel stays open while your pointer is over it. Fade out starts after the inactivity delay.")
+                    .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 9) {
                 Text("HISTORY").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(.secondary)
                 HStack {
                     Text("Maximum items")
@@ -206,6 +251,9 @@ struct ClipboardPreferencesView: View {
                 Button("Restore Defaults") {
                     manager.setBinding(.defaultBinding)
                     store.setMaxItems(25)
+                    autoCloseSeconds = 0
+                    fadeOutSeconds = 2
+                    onIdleSettingsChange()
                 }
                 .controlSize(.small)
             }

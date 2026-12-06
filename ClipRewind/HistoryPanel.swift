@@ -5,11 +5,13 @@ import Carbon
 
 private final class HistoryPanel: NSPanel {
     var onKeyDown: ((NSEvent) -> Bool)?
+    var onActivity: (() -> Void)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown || event.type == .leftMouseDown || event.type == .rightMouseDown { onActivity?() }
         if event.type == .keyDown, onKeyDown?(event) == true { return }
         super.sendEvent(event)
     }
@@ -29,10 +31,14 @@ final class HistoryPanelController: NSObject {
     private var previousApp: NSRunningApplication?
     private var lastExternalApp: NSRunningApplication?
     private var workspaceObserver: NSObjectProtocol?
+    private var idleCloseTask: Task<Void, Never>?
+    private var pointerIsInsidePanel = false
+    private var fadeGeneration = 0
 
     init(store: HistoryStore, monitor: ClipboardMonitor) {
         self.store = store
         self.monitor = monitor
+        UserDefaults.standard.register(defaults: ["ClipRewind2.AutoCloseSeconds": 0, "ClipRewind2.FadeOutSeconds": 2])
         keyboardState = PanelKeyboardState(store: store)
         super.init()
         workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -51,6 +57,8 @@ final class HistoryPanelController: NSObject {
             keyboardState: keyboardState,
             onPaste: { [weak self] entry in self?.paste(entry) },
             onDismiss: { [weak self] in self?.dismiss() },
+            onPanelHover: { [weak self] in self?.setPointerInsidePanel($0) },
+            onActivity: { [weak self] in self?.resetIdleCloseTimer() },
             onDragStart: { [weak self] in
                 PanelDragSnapshot(panelOrigin: self?.panel.frame.origin ?? .zero, cursorOrigin: NSEvent.mouseLocation)
             },
@@ -70,6 +78,7 @@ final class HistoryPanelController: NSObject {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.onKeyDown = { [weak self] event in self?.keyboardState.handle(event) ?? false }
+        panel.onActivity = { [weak self] in self?.resetIdleCloseTimer() }
         panel.contentView = NSHostingView(rootView: view)
     }
 
@@ -97,15 +106,70 @@ final class HistoryPanelController: NSObject {
 
     private func presentPanel() {
         panel.setFrameOrigin(preferredPanelOrigin())
+        panel.alphaValue = 1
+        pointerIsInsidePanel = panel.frame.contains(NSEvent.mouseLocation)
         ClipRewind2Diagnostics.log("panel.present target=\(previousApp?.bundleIdentifier ?? "none") accessibility=\(AXIsProcessTrusted())")
         // Match ClipRewind3: show the nonactivating panel without activating the
         // utility app, so the remembered target app remains the positioning context.
         panel.makeKeyAndOrderFront(nil)
+        resetIdleCloseTimer()
     }
     func dismiss() {
+        idleCloseTask?.cancel()
+        idleCloseTask = nil
+        fadeGeneration += 1
+        panel.alphaValue = 1
         panel.orderOut(nil)
         previousApp = nil
         keyboardState.showingSettings = false
+    }
+
+    private func setPointerInsidePanel(_ inside: Bool) {
+        pointerIsInsidePanel = inside
+        if inside {
+            idleCloseTask?.cancel()
+            idleCloseTask = nil
+            cancelFade()
+        } else {
+            resetIdleCloseTimer()
+        }
+    }
+
+    private func resetIdleCloseTimer() {
+        idleCloseTask?.cancel()
+        idleCloseTask = nil
+        guard panel.isVisible, !pointerIsInsidePanel else { return }
+        let timeout = UserDefaults.standard.integer(forKey: "ClipRewind2.AutoCloseSeconds")
+        guard timeout > 0 else { cancelFade(); return }
+        cancelFade()
+        idleCloseTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(timeout))
+            guard !Task.isCancelled else { return }
+            self?.beginFadeOut()
+        }
+    }
+
+    private func cancelFade() {
+        fadeGeneration += 1
+        panel.alphaValue = 1
+    }
+
+    private func beginFadeOut() {
+        guard panel.isVisible, !pointerIsInsidePanel else { return }
+        let fadeSeconds = UserDefaults.standard.integer(forKey: "ClipRewind2.FadeOutSeconds")
+        guard fadeSeconds > 0 else { dismiss(); return }
+        fadeGeneration += 1
+        let generation = fadeGeneration
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = TimeInterval(fadeSeconds)
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.fadeGeneration == generation, !self.pointerIsInsidePanel else { return }
+                self.dismiss()
+            }
+        }
     }
 
     private func rememberTargetApplication() {
@@ -416,6 +480,8 @@ private struct HistoryPanelView: View {
     @ObservedObject var keyboardState: PanelKeyboardState
     let onPaste: (ClipboardEntry) -> Void
     let onDismiss: () -> Void
+    let onPanelHover: (Bool) -> Void
+    let onActivity: () -> Void
     let onDragStart: () -> PanelDragSnapshot
     let onDrag: (PanelDragSnapshot) -> Void
     @State private var pointerIsOverInteractiveContent = false
@@ -426,7 +492,7 @@ private struct HistoryPanelView: View {
         VStack(spacing: 0) {
             if keyboardState.showingSettings {
                 settingsHeader
-                ClipboardPreferencesView(manager: .shared, store: store, onInteractiveHover: { pointerIsOverInteractiveContent = $0 })
+                ClipboardPreferencesView(manager: .shared, store: store, onInteractiveHover: { pointerIsOverInteractiveContent = $0 }, onIdleSettingsChange: onActivity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 historyHeader
@@ -440,8 +506,10 @@ private struct HistoryPanelView: View {
         }
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.25), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 20))
+        .onHover(perform: onPanelHover)
+        .simultaneousGesture(TapGesture().onEnded { onActivity() })
         .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
+            DragGesture(minimumDistance: 4)
                 .onChanged { value in
                     if dragStartDecision == nil {
                         dragStartDecision = !pointerIsOverInteractiveContent
