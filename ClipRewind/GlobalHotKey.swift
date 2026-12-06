@@ -124,6 +124,8 @@ struct ClipboardPreferencesView: View {
     @ObservedObject var store: HistoryStore
     let onInteractiveHover: (Bool) -> Void
     @State private var recording = false
+    @State private var maxItemsDraft = ""
+    @FocusState private var maxItemsFieldFocused: Bool
 
     init(manager: ShortcutManager, store: HistoryStore, onInteractiveHover: @escaping (Bool) -> Void = { _ in }) {
         self.manager = manager
@@ -177,10 +179,18 @@ struct ClipboardPreferencesView: View {
                 HStack {
                     Text("Maximum items")
                     Spacer()
-                    TextField("1–100", value: maxItemsBinding, format: .number.precision(.fractionLength(0)))
+                    TextField("1–100", text: $maxItemsDraft)
                         .frame(width: 62)
                         .multilineTextAlignment(.trailing)
                         .textFieldStyle(.roundedBorder)
+                        .focused($maxItemsFieldFocused)
+                        .onSubmit(commitMaxItemsDraft)
+                        .onChange(of: maxItemsFieldFocused) { wasFocused, isFocused in
+                            if wasFocused && !isFocused { commitMaxItemsDraft() }
+                        }
+                        .onChange(of: store.maxItems) { _, value in
+                            if !maxItemsFieldFocused { maxItemsDraft = String(value) }
+                        }
                         .help("Enter a whole number from 1 to 100")
                     Stepper("Adjust maximum items", value: maxItemsBinding, in: 1...100)
                         .labelsHidden()
@@ -203,6 +213,17 @@ struct ClipboardPreferencesView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { maxItemsDraft = String(store.maxItems) }
+    }
+
+    private func commitMaxItemsDraft() {
+        guard let enteredValue = Int(maxItemsDraft.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            maxItemsDraft = String(store.maxItems)
+            return
+        }
+        let clampedValue = min(max(enteredValue, 1), 100)
+        store.setMaxItems(clampedValue)
+        maxItemsDraft = String(clampedValue)
     }
 }
 
