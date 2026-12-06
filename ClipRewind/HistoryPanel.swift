@@ -38,7 +38,11 @@ final class HistoryPanelController: NSObject {
     init(store: HistoryStore, monitor: ClipboardMonitor) {
         self.store = store
         self.monitor = monitor
-        UserDefaults.standard.register(defaults: ["ClipRewind2.AutoCloseSeconds": 0, "ClipRewind2.FadeOutSeconds": 2])
+        UserDefaults.standard.register(defaults: [
+            "ClipRewind2.AutoCloseSeconds": 0,
+            "ClipRewind2.FadeOutSeconds": 2,
+            "ClipRewind2.CloseOnPaste": true
+        ])
         keyboardState = PanelKeyboardState(store: store)
         super.init()
         workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -413,7 +417,9 @@ final class HistoryPanelController: NSObject {
         let restored = monitor.restore(entry)
         let target = previousApp
         ClipRewind2Diagnostics.log("paste.restore result=\(restored) target=\(target?.bundleIdentifier ?? "none") accessibility=\(AXIsProcessTrusted())")
-        dismiss()
+        if UserDefaults.standard.bool(forKey: "ClipRewind2.CloseOnPaste") {
+            dismiss()
+        }
         guard restored else { return }
         guard AccessibilityPermission.isGranted else {
             _ = AccessibilityPermission.requestOnceIfNeeded()

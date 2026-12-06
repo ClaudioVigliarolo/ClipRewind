@@ -128,6 +128,7 @@ struct ClipboardPreferencesView: View {
     @FocusState private var maxItemsFieldFocused: Bool
     @AppStorage("ClipRewind2.AutoCloseSeconds") private var autoCloseSeconds = 0
     @AppStorage("ClipRewind2.FadeOutSeconds") private var fadeOutSeconds = 2
+    @AppStorage("ClipRewind2.CloseOnPaste") private var closeOnPaste = true
     let onIdleSettingsChange: () -> Void
 
     init(manager: ShortcutManager, store: HistoryStore, onInteractiveHover: @escaping (Bool) -> Void = { _ in }, onIdleSettingsChange: @escaping () -> Void = {}) {
@@ -213,6 +214,9 @@ struct ClipboardPreferencesView: View {
                     .onHover(perform: onInteractiveHover)
                     .onChange(of: fadeOutSeconds) { _, _ in onIdleSettingsChange() }
                 }
+                Toggle("Close after paste", isOn: $closeOnPaste)
+                    .toggleStyle(.switch)
+                    .onHover(perform: onInteractiveHover)
                 Text("The panel stays open while your pointer is over it. Fade out starts after the inactivity delay.")
                     .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -253,6 +257,7 @@ struct ClipboardPreferencesView: View {
                     store.setMaxItems(25)
                     autoCloseSeconds = 0
                     fadeOutSeconds = 2
+                    closeOnPaste = true
                     onIdleSettingsChange()
                 }
                 .controlSize(.small)
