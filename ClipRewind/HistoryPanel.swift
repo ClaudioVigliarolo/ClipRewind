@@ -118,69 +118,190 @@ final class HistoryPanelController: NSObject {
     }
 
     private func preferredPanelOrigin() -> NSPoint {
-        if let caret = caretBounds(for: previousApp),
-           let screen = NSScreen.screens.first(where: { $0.frame.intersects(caret) }) ?? NSScreen.main {
-            let visible = screen.visibleFrame
-            let margin: CGFloat = 12
-            let width = panel.frame.width
-            let height = panel.frame.height
-            let candidates = [
-                NSPoint(x: caret.maxX + margin, y: caret.minY - margin - height), // below and right
-                NSPoint(x: caret.maxX + margin, y: caret.maxY + margin),           // above and right
-                NSPoint(x: caret.minX - margin - width, y: caret.minY - margin - height), // below and left
-                NSPoint(x: caret.minX - margin - width, y: caret.maxY + margin)    // above and left
-            ]
-            if let fitted = candidates.first(where: { origin($0, fitsIn: visible, width: width, height: height) }) {
-                return fitted
+        if let caret = caretBounds(for: previousApp) {
+            let caretCenter = NSPoint(x: caret.midX, y: caret.midY)
+            let screen = NSScreen.screens.first(where: { $0.frame.contains(caretCenter) })
+                ?? NSScreen.screens.first(where: { $0.frame.intersects(caret) })
+                ?? NSScreen.main
+            if let screen {
+                let visible = screen.visibleFrame
+                let margin: CGFloat = 12
+                let width = panel.frame.width
+                let height = panel.frame.height
+                // AppKit coordinates have a bottom-left origin. This first candidate
+                // places the panel's top-left just after the insertion point, below it.
+                let candidates: [(name: String, origin: NSPoint)] = [
+                    ("after-caret-below-right", NSPoint(x: caret.maxX + margin, y: caret.minY - margin - height)),
+                    ("after-caret-above-right", NSPoint(x: caret.maxX + margin, y: caret.maxY + margin)),
+                    ("before-caret-below-left", NSPoint(x: caret.minX - margin - width, y: caret.minY - margin - height)),
+                    ("before-caret-above-left", NSPoint(x: caret.minX - margin - width, y: caret.maxY + margin))
+                ]
+
+                if let fitted = candidates.first(where: { origin($0.origin, fitsIn: visible, width: width, height: height) }) {
+                    ClipRewind2Diagnostics.log("panel.position source=caret placement=\(fitted.name) x=\(Int(fitted.origin.x)) y=\(Int(fitted.origin.y))")
+                    return fitted.origin
+                }
+
+                // If no side fits completely, keep the panel on-screen and choose the
+                // clamped placement that covers the least of the caret area.
+                let protectedCaret = caret.insetBy(dx: -margin, dy: -margin)
+                let clampedCandidates = candidates.map { candidate in
+                    (name: candidate.name, origin: clamp(candidate.origin, to: visible, width: width, height: height))
+                }
+                let safest = clampedCandidates.min { lhs, rhs in
+                    overlapArea(at: lhs.origin, with: protectedCaret, width: width, height: height)
+                        < overlapArea(at: rhs.origin, with: protectedCaret, width: width, height: height)
+                } ?? (name: "clamped", origin: clamp(candidates[0].origin, to: visible, width: width, height: height))
+                ClipRewind2Diagnostics.log("panel.position source=caret placement=\(safest.name)-clamped x=\(Int(safest.origin.x)) y=\(Int(safest.origin.y))")
+                return safest.origin
             }
-            return clamp(candidates[0], to: visible, width: width, height: height)
         }
 
+        // Without Accessibility, the caret cannot be queried. Keep the existing
+        // pointer-based fallback and record that it was used for diagnosis.
         let pointer = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return .zero }
         let margin: CGFloat = 14
         let belowPointer = NSPoint(x: pointer.x + margin, y: pointer.y - margin - panel.frame.height)
-        if origin(belowPointer, fitsIn: visible, width: panel.frame.width, height: panel.frame.height) {
-            return belowPointer
-        }
-        return clamp(NSPoint(x: pointer.x + margin, y: pointer.y + margin), to: visible, width: panel.frame.width, height: panel.frame.height)
+        let chosenOrigin = self.origin(belowPointer, fitsIn: visible, width: panel.frame.width, height: panel.frame.height)
+            ? belowPointer
+            : clamp(NSPoint(x: pointer.x + margin, y: pointer.y + margin), to: visible, width: panel.frame.width, height: panel.frame.height)
+        ClipRewind2Diagnostics.log("panel.position source=pointer accessibility=\(AXIsProcessTrusted()) x=\(Int(chosenOrigin.x)) y=\(Int(chosenOrigin.y))")
+        return chosenOrigin
+    }
+
+    private func overlapArea(at origin: NSPoint, with rect: CGRect, width: CGFloat, height: CGFloat) -> CGFloat {
+        let intersection = CGRect(origin: origin, size: CGSize(width: width, height: height)).intersection(rect)
+        guard !intersection.isNull, !intersection.isEmpty else { return 0 }
+        return intersection.width * intersection.height
     }
 
     private func caretBounds(for application: NSRunningApplication?) -> CGRect? {
-        guard AXIsProcessTrusted(), let application else { return nil }
-        let appElement = AXUIElementCreateApplication(application.processIdentifier)
-        var focusedValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &focusedValue) == .success,
-              let focusedValue else { return nil }
-        let focusedElement = focusedValue as! AXUIElement
+        guard AXIsProcessTrusted() else { return nil }
 
-        var rangeValue: CFTypeRef?
-        if AXUIElementCopyAttributeValue(focusedElement, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
-           let rangeValue {
-            var selectedRange = CFRange()
-            if AXValueGetValue(rangeValue as! AXValue, .cfRange, &selectedRange), selectedRange.location >= 0 {
-                let caretIndex = selectedRange.location + selectedRange.length
-                let zeroLengthRange = CFRange(location: caretIndex, length: 0)
-                if let bounds = bounds(for: zeroLengthRange, in: focusedElement), bounds.height > 0, bounds.width > 0 {
-                    return convertAXRectToAppKit(bounds)
-                }
-
-                // Some controls return no bounds for a zero-length caret range.
-                if caretIndex > 0 {
-                    let precedingCharacter = CFRange(location: caretIndex - 1, length: 1)
-                    if let characterBounds = bounds(for: precedingCharacter, in: focusedElement) {
-                        let caretRect = CGRect(x: characterBounds.maxX, y: characterBounds.minY, width: 1, height: characterBounds.height)
-                        return convertAXRectToAppKit(caretRect)
-                    }
-                }
+        // The global search UI (Spotlight) can own the focused field even though
+        // NSWorkspace still reports the last regular application as frontmost.
+        var candidates: [(element: AXUIElement, pid: pid_t, bundle: String, source: String)] = []
+        let systemWideElement = AXUIElementCreateSystemWide()
+        var systemFocusedValue: CFTypeRef?
+        let systemFocusResult = AXUIElementCopyAttributeValue(
+            systemWideElement,
+            kAXFocusedUIElementAttribute as CFString,
+            &systemFocusedValue
+        )
+        if systemFocusResult == .success, let systemFocusedValue {
+            let element = systemFocusedValue as! AXUIElement
+            var pid: pid_t = 0
+            if AXUIElementGetPid(element, &pid) == .success {
+                let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "pid-\(pid)"
+                candidates.append((element, pid, bundle, "system-wide"))
             }
         }
 
-        // Empty fields and controls that do not expose text ranges still provide
-        // focused-element bounds; anchor the panel beside that input instead of
-        // falling all the way back to the mouse pointer.
-        return frame(of: focusedElement).map(convertAXRectToAppKit)
+        if let application {
+            let appElement = AXUIElementCreateApplication(application.processIdentifier)
+            var focusedValue: CFTypeRef?
+            let result = AXUIElementCopyAttributeValue(
+                appElement,
+                kAXFocusedUIElementAttribute as CFString,
+                &focusedValue
+            )
+            if result == .success, let focusedValue {
+                candidates.append((focusedValue as! AXUIElement, application.processIdentifier, application.bundleIdentifier ?? "unknown", "target-app"))
+            } else {
+                ClipRewind2Diagnostics.log("panel.anchor focused_element_unavailable app=\(application.bundleIdentifier ?? "unknown") axError=\(result.rawValue) systemError=\(systemFocusResult.rawValue)")
+            }
+        }
+
+        for candidate in candidates {
+            let ownerElement = AXUIElementCreateApplication(candidate.pid)
+            // Chromium/Electron expose parts of their accessibility tree lazily.
+            let enhancedResult = AXUIElementSetAttributeValue(
+                ownerElement,
+                "AXEnhancedUserInterface" as CFString,
+                kCFBooleanTrue
+            )
+
+            var roleValue: CFTypeRef?
+            var subroleValue: CFTypeRef?
+            _ = AXUIElementCopyAttributeValue(candidate.element, kAXRoleAttribute as CFString, &roleValue)
+            _ = AXUIElementCopyAttributeValue(candidate.element, kAXSubroleAttribute as CFString, &subroleValue)
+            let role = roleValue as? String ?? "unknown"
+            let subrole = subroleValue as? String ?? "none"
+            ClipRewind2Diagnostics.log("panel.anchor focused_element source=\(candidate.source) app=\(candidate.bundle) role=\(role) subrole=\(subrole) enhancedError=\(enhancedResult.rawValue)")
+
+            var rangeValue: CFTypeRef?
+            let rangeResult = AXUIElementCopyAttributeValue(
+                candidate.element,
+                kAXSelectedTextRangeAttribute as CFString,
+                &rangeValue
+            )
+            if rangeResult == .success, let rangeValue {
+                var selectedRange = CFRange()
+                if AXValueGetValue(rangeValue as! AXValue, .cfRange, &selectedRange), selectedRange.location >= 0 {
+                    let caretIndex = selectedRange.location + selectedRange.length
+                    let zeroLengthRange = CFRange(location: caretIndex, length: 0)
+                    if let bounds = bounds(for: zeroLengthRange, in: candidate.element), bounds.height > 0, bounds.width <= 2 {
+                        ClipRewind2Diagnostics.log("panel.anchor source=insertion_range app=\(candidate.bundle) caretIndex=\(caretIndex) width=\(Int(bounds.width)) x=\(Int(bounds.minX)) y=\(Int(bounds.minY))")
+                        return convertAXRectToAppKit(bounds)
+                    }
+
+                    if caretIndex > 0 {
+                        let precedingCharacter = CFRange(location: caretIndex - 1, length: 1)
+                        if let characterBounds = bounds(for: precedingCharacter, in: candidate.element) {
+                            let caretRect = CGRect(x: characterBounds.maxX, y: characterBounds.minY, width: 1, height: characterBounds.height)
+                            ClipRewind2Diagnostics.log("panel.anchor source=preceding_character app=\(candidate.bundle) caretIndex=\(caretIndex) x=\(Int(caretRect.minX)) y=\(Int(caretRect.minY))")
+                            return convertAXRectToAppKit(caretRect)
+                        }
+                    }
+                }
+            }
+
+            let textInputRoles: Set<String> = [
+                kAXTextFieldRole as String,
+                kAXTextAreaRole as String,
+                kAXComboBoxRole as String
+            ]
+            let isTextInput = textInputRoles.contains(role) || subrole == (kAXSearchFieldSubrole as String)
+            guard isTextInput, let frame = frame(of: candidate.element) else {
+                ClipRewind2Diagnostics.log("panel.anchor no_text_caret app=\(candidate.bundle) role=\(role) rangeError=\(rangeResult.rawValue)")
+                continue
+            }
+
+            // A text-area range needs real line geometry; a simple text-width
+            // estimate is useful only for single-line controls such as search fields.
+            let isSingleLine = role != (kAXTextAreaRole as String) || frame.height <= 80
+            if isSingleLine, rangeResult == .success, let rangeValue {
+                var selectedRange = CFRange()
+                if AXValueGetValue(rangeValue as! AXValue, .cfRange, &selectedRange), selectedRange.location >= 0 {
+                    let caretIndex = selectedRange.location + selectedRange.length
+                    if let estimate = estimatedCaret(in: candidate.element, atUTF16Index: caretIndex, frame: frame) {
+                        ClipRewind2Diagnostics.log("panel.anchor source=estimated_text_range app=\(candidate.bundle) role=\(role) caretIndex=\(caretIndex) x=\(Int(estimate.minX))")
+                        return convertAXRectToAppKit(estimate)
+                    }
+                }
+            }
+
+            ClipRewind2Diagnostics.log("panel.anchor source=text_input_frame app=\(candidate.bundle) role=\(role) rangeError=\(rangeResult.rawValue)")
+            return convertAXRectToAppKit(frame)
+        }
+
+        ClipRewind2Diagnostics.log("panel.anchor no_focused_text_input systemError=\(systemFocusResult.rawValue)")
+        return nil
+    }
+
+    private func estimatedCaret(in element: AXUIElement, atUTF16Index index: Int, frame: CGRect) -> CGRect? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
+              let text = value as? String else { return nil }
+        let nsText = text as NSString
+        let safeIndex = min(max(index, 0), nsText.length)
+        let prefix = nsText.substring(to: safeIndex) as NSString
+        let measuredWidth = prefix.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width
+        let leftInset = min(18, frame.width * 0.08)
+        let x = min(frame.maxX - 1, max(frame.minX, frame.minX + leftInset + measuredWidth))
+        return CGRect(x: x, y: frame.minY, width: 1, height: frame.height)
     }
 
     private func frame(of element: AXUIElement) -> CGRect? {
