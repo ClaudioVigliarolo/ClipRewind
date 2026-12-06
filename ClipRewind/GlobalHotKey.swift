@@ -1,0 +1,278 @@
+import AppKit
+import Carbon
+import Combine
+import SwiftUI
+
+struct ShortcutBinding: Equatable {
+    var keyCode: UInt16
+    var modifiers: NSEvent.ModifierFlags
+
+    static let defaultBinding = ShortcutBinding(keyCode: UInt16(kVK_ANSI_V), modifiers: [.option, .command])
+
+    var displayName: String {
+        var result = ""
+        if modifiers.contains(.control) { result += "⌃" }
+        if modifiers.contains(.option) { result += "⌥" }
+        if modifiers.contains(.shift) { result += "⇧" }
+        if modifiers.contains(.command) { result += "⌘" }
+        if modifiers.contains(.function) { result += "fn " }
+        return result + Self.keyName(for: keyCode)
+    }
+
+    static func keyName(for keyCode: UInt16) -> String {
+        let names: [UInt16: String] = [
+            UInt16(kVK_ANSI_A): "A", UInt16(kVK_ANSI_B): "B", UInt16(kVK_ANSI_C): "C",
+            UInt16(kVK_ANSI_D): "D", UInt16(kVK_ANSI_E): "E", UInt16(kVK_ANSI_F): "F",
+            UInt16(kVK_ANSI_G): "G", UInt16(kVK_ANSI_H): "H", UInt16(kVK_ANSI_I): "I",
+            UInt16(kVK_ANSI_J): "J", UInt16(kVK_ANSI_K): "K", UInt16(kVK_ANSI_L): "L",
+            UInt16(kVK_ANSI_M): "M", UInt16(kVK_ANSI_N): "N", UInt16(kVK_ANSI_O): "O",
+            UInt16(kVK_ANSI_P): "P", UInt16(kVK_ANSI_Q): "Q", UInt16(kVK_ANSI_R): "R",
+            UInt16(kVK_ANSI_S): "S", UInt16(kVK_ANSI_T): "T", UInt16(kVK_ANSI_U): "U",
+            UInt16(kVK_ANSI_V): "V", UInt16(kVK_ANSI_W): "W", UInt16(kVK_ANSI_X): "X",
+            UInt16(kVK_ANSI_Y): "Y", UInt16(kVK_ANSI_Z): "Z", UInt16(kVK_Space): "Space",
+            UInt16(kVK_Return): "Return", UInt16(kVK_Tab): "Tab", UInt16(kVK_Escape): "Esc",
+            UInt16(kVK_Delete): "Delete", UInt16(kVK_ForwardDelete): "Forward Delete"
+        ]
+        return names[keyCode] ?? "Key \(keyCode)"
+    }
+}
+
+@MainActor
+final class ShortcutManager: ObservableObject {
+    static let shared = ShortcutManager()
+
+    @Published private(set) var binding: ShortcutBinding
+    @Published private(set) var statusMessage = ""
+    var onToggle: (() -> Void)?
+
+    private let defaults = UserDefaults.standard
+    private var hotKeyRef: EventHotKeyRef?
+    private var eventHandler: EventHandlerRef?
+    private var globalMonitor: Any?
+    private var hotKeyID = EventHotKeyID(signature: OSType(0x43525744), id: 1)
+
+    private init() {
+        if let keyCode = defaults.object(forKey: "ClipRewind2.ShortcutKeyCode") as? NSNumber,
+           let modifierRawValue = defaults.object(forKey: "ClipRewind2.ShortcutModifiers") as? NSNumber {
+            binding = ShortcutBinding(keyCode: keyCode.uint16Value, modifiers: NSEvent.ModifierFlags(rawValue: modifierRawValue.uintValue))
+        } else {
+            binding = .defaultBinding
+        }
+    }
+
+    func start(onToggle: @escaping () -> Void) {
+        self.onToggle = onToggle
+        installCarbonHandlerIfNeeded()
+        registerCurrentBinding()
+    }
+
+    func setBinding(_ binding: ShortcutBinding) {
+        guard binding != self.binding else { return }
+        self.binding = binding
+        defaults.set(NSNumber(value: binding.keyCode), forKey: "ClipRewind2.ShortcutKeyCode")
+        defaults.set(NSNumber(value: binding.modifiers.rawValue), forKey: "ClipRewind2.ShortcutModifiers")
+        registerCurrentBinding()
+    }
+
+    private func registerCurrentBinding() {
+        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef); self.hotKeyRef = nil }
+        if let globalMonitor { NSEvent.removeMonitor(globalMonitor); self.globalMonitor = nil }
+
+        if binding.modifiers.contains(.function) {
+            let keyCode = binding.keyCode
+            let expectedFlags = relevantFlags(binding.modifiers)
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                let eventFlags = event.modifierFlags.intersection(Self.shortcutFlags)
+                guard event.keyCode == keyCode, eventFlags == expectedFlags else { return }
+                Task { @MainActor in self?.onToggle?() }
+            }
+            statusMessage = AXIsProcessTrusted()
+                ? "Fn shortcuts are active globally."
+                : "Fn shortcuts require Accessibility access. The menu bar item remains available."
+            return
+        }
+
+        var modifiers: UInt32 = 0
+        if binding.modifiers.contains(.command) { modifiers |= UInt32(cmdKey) }
+        if binding.modifiers.contains(.option) { modifiers |= UInt32(optionKey) }
+        if binding.modifiers.contains(.control) { modifiers |= UInt32(controlKey) }
+        if binding.modifiers.contains(.shift) { modifiers |= UInt32(shiftKey) }
+        let result = RegisterEventHotKey(UInt32(binding.keyCode), modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
+        statusMessage = result == noErr ? "Shortcut is active globally." : "That shortcut could not be registered. The menu bar item remains available."
+    }
+
+    private func installCarbonHandlerIfNeeded() {
+        guard eventHandler == nil else { return }
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let context = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
+            guard let userData, let event else { return noErr }
+            let owner = Unmanaged<ShortcutManager>.fromOpaque(userData).takeUnretainedValue()
+            var identifier = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &identifier)
+            if identifier.id == 1 { Task { @MainActor in owner.onToggle?() } }
+            return noErr
+        }, 1, &type, context, &eventHandler)
+    }
+
+    private static let shortcutFlags: NSEvent.ModifierFlags = [.command, .option, .control, .shift, .function]
+    private func relevantFlags(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags { flags.intersection(Self.shortcutFlags) }
+}
+
+struct ClipboardPreferencesView: View {
+    @ObservedObject var manager: ShortcutManager
+    @ObservedObject var store: HistoryStore
+    let onInteractiveHover: (Bool) -> Void
+    @State private var recording = false
+    @State private var accessibilityGranted = AccessibilityPermission.isGranted
+
+    init(manager: ShortcutManager, store: HistoryStore, onInteractiveHover: @escaping (Bool) -> Void = { _ in }) {
+        self.manager = manager
+        self.store = store
+        self.onInteractiveHover = onInteractiveHover
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("OPEN CLIPBOARD HISTORY")
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Open shortcut").font(.system(size: 13, weight: .medium))
+                        Text("Click the key box and press a combination.")
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor))
+                        RoundedRectangle(cornerRadius: 8).strokeBorder(recording ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
+                        Text(recording ? "Press keys…" : manager.binding.displayName)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        ShortcutRecorder(binding: manager.binding, recording: $recording) { manager.setBinding($0) }
+                    }
+                    .frame(width: 112, height: 36)
+                    .help("Click, then press a key combination. Press Escape to cancel.")
+                    .onHover(perform: onInteractiveHover)
+                }
+                Text(manager.statusMessage)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Automatic paste")
+                            .font(.system(size: 11, weight: .medium))
+                        Text(accessibilityGranted ? "Accessibility access is on." : "Enable the running ClipRewind2 app in Accessibility settings.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 6) {
+                        Button("Open Settings") { AccessibilityPermission.openSettings() }
+                            .controlSize(.small)
+                        Button("Show App") {
+                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                        }
+                        .controlSize(.small)
+                        if !accessibilityGranted {
+                            Button("Request Again") { AccessibilityPermission.retryRequest() }
+                                .controlSize(.small)
+                        }
+                    }
+                    .onHover(perform: onInteractiveHover)
+                }
+                Text("With Accessibility enabled, the panel opens beside the text caret or focused field; otherwise it opens near the pointer.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 9) {
+                Text("HISTORY").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(.secondary)
+                Stepper(value: Binding(
+                    get: { store.maxUnpinnedItems },
+                    set: { store.setMaxUnpinnedItems($0) }
+                ), in: 1...25) {
+                    HStack {
+                        Text("Maximum items")
+                        Spacer()
+                        Text("\(store.maxUnpinnedItems)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                .onHover(perform: onInteractiveHover)
+                Text("Pinned items are kept until you unpin or delete them.")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Restore Defaults") {
+                    manager.setBinding(.defaultBinding)
+                    store.setMaxUnpinnedItems(25)
+                }
+                .controlSize(.small)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { accessibilityGranted = AccessibilityPermission.isGranted }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            accessibilityGranted = AccessibilityPermission.isGranted
+        }
+    }
+}
+
+private struct ShortcutRecorder: NSViewRepresentable {
+    let binding: ShortcutBinding
+    @Binding var recording: Bool
+    let onCapture: (ShortcutBinding) -> Void
+
+    func makeNSView(context: Context) -> ShortcutRecorderView {
+        let view = ShortcutRecorderView()
+        update(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: ShortcutRecorderView, context: Context) { update(nsView) }
+
+    private func update(_ view: ShortcutRecorderView) {
+        view.onBegin = { recording = true }
+        view.onCancel = { recording = false }
+        view.onCapture = { keyCode, modifiers in
+            guard !modifiers.isEmpty else { return }
+            onCapture(ShortcutBinding(keyCode: keyCode, modifiers: modifiers))
+            recording = false
+        }
+        view.recording = recording
+    }
+
+    final class ShortcutRecorderView: NSView {
+        var recording = false
+        var onBegin: (() -> Void)?
+        var onCancel: (() -> Void)?
+        var onCapture: ((UInt16, NSEvent.ModifierFlags) -> Void)?
+        override var acceptsFirstResponder: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { self }
+        override func mouseDown(with event: NSEvent) {
+            window?.makeFirstResponder(self)
+            onBegin?()
+        }
+        override func keyDown(with event: NSEvent) {
+            guard recording else { super.keyDown(with: event); return }
+            if event.keyCode == UInt16(kVK_Escape) { onCancel?(); return }
+            let flags = event.modifierFlags.intersection(ShortcutManager.shortcutFlagsForRecording)
+            onCapture?(event.keyCode, flags)
+        }
+    }
+}
+
+private extension ShortcutManager {
+    static var shortcutFlagsForRecording: NSEvent.ModifierFlags { [.command, .option, .control, .shift, .function] }
+}

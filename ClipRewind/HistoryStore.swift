@@ -1,0 +1,144 @@
+import AppKit
+import Combine
+import CryptoKit
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+enum ClipboardPayload: String, Codable { case text, image }
+
+struct ClipboardEntry: Identifiable, Codable, Equatable {
+    var id: UUID
+    var createdAt: Date
+    var kind: ClipboardPayload
+    var text: String?
+    var imageFilename: String?
+    var thumbnailFilename: String?
+    var contentHash: String?
+    var pinned: Bool
+}
+
+@MainActor
+final class HistoryStore: ObservableObject {
+    @Published private(set) var entries: [ClipboardEntry] = []
+    @Published private(set) var maxUnpinnedItems: Int
+    private let directory: URL
+    private let indexURL: URL
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+
+    init() {
+        let savedLimit = UserDefaults.standard.object(forKey: "ClipRewind2.MaxUnpinnedItems") as? Int ?? 25
+        maxUnpinnedItems = min(max(savedLimit, 1), 25)
+        directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ClipRewind2", isDirectory: true)
+        indexURL = directory.appendingPathComponent("history.json")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    func load() {
+        guard let data = try? Data(contentsOf: indexURL), let decoded = try? decoder.decode([ClipboardEntry].self, from: data) else { return }
+        let validEntries = decoded.filter { entry in entry.kind == .text || imageURL(for: entry).map { FileManager.default.fileExists(atPath: $0.path) } == true }
+        entries = validEntries.filter(\.pinned) + validEntries.filter { !$0.pinned }
+        prune()
+        save()
+    }
+
+    func addText(_ text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let hash = digest(Data(text.utf8))
+        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .text, text: text, imageFilename: nil, thumbnailFilename: nil, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
+        prune(); save()
+    }
+
+    func addImage(_ data: Data) {
+        guard let image = NSImage(data: data), let tiff = image.tiffRepresentation else { return }
+        let hash = digest(tiff)
+        let id = UUID().uuidString
+        let name = "\(id).tiff"
+        let thumbnailName = "\(id)-thumb.jpg"
+        do {
+            try tiff.write(to: directory.appendingPathComponent(name), options: .atomic)
+            if let source = CGImageSourceCreateWithData(tiff as CFData, nil),
+               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 480] as CFDictionary),
+               let destination = CGImageDestinationCreateWithURL(directory.appendingPathComponent(thumbnailName) as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
+                CGImageDestinationAddImage(destination, thumbnail, [kCGImageDestinationLossyCompressionQuality: 0.78] as CFDictionary)
+                CGImageDestinationFinalize(destination)
+            }
+        } catch { return }
+        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .image, text: nil, imageFilename: name, thumbnailFilename: thumbnailName, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
+        prune(); save()
+    }
+
+    func imageURL(for entry: ClipboardEntry) -> URL? { entry.imageFilename.map { directory.appendingPathComponent($0) } }
+    func thumbnailURL(for entry: ClipboardEntry) -> URL? { entry.thumbnailFilename.map { directory.appendingPathComponent($0) } }
+    func imageData(for entry: ClipboardEntry) -> Data? { imageURL(for: entry).flatMap { try? Data(contentsOf: $0) } }
+
+    func togglePin(_ entry: ClipboardEntry) {
+        guard let i = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        var updated = entries.remove(at: i)
+        updated.pinned.toggle()
+        let pinnedCount = entries.prefix(while: \.pinned).count
+        entries.insert(updated, at: pinnedCount)
+        prune(); save()
+    }
+
+    func moveEntry(_ id: UUID, to destinationID: UUID, after: Bool) {
+        guard id != destinationID,
+              let source = entries.first(where: { $0.id == id }),
+              let destination = entries.first(where: { $0.id == destinationID }),
+              source.pinned == destination.pinned else { return }
+
+        let groupPositions = entries.indices.filter { entries[$0].pinned == source.pinned }
+        var group = groupPositions.map { entries[$0] }
+        guard let sourceIndex = group.firstIndex(where: { $0.id == id }) else { return }
+        let movedEntry = group.remove(at: sourceIndex)
+        guard let destinationIndex = group.firstIndex(where: { $0.id == destinationID }) else { return }
+        group.insert(movedEntry, at: destinationIndex + (after ? 1 : 0))
+        for (position, entry) in zip(groupPositions, group) { entries[position] = entry }
+        save()
+    }
+
+    func delete(_ entry: ClipboardEntry) {
+        entries.removeAll { $0.id == entry.id }
+        removeImage(for: entry); save()
+    }
+
+    func clearUnpinned() {
+        let removed = entries.filter { !$0.pinned }
+        removed.forEach(removeImage)
+        entries.removeAll { !$0.pinned }; save()
+    }
+
+    func setMaxUnpinnedItems(_ count: Int) {
+        let updatedCount = min(max(count, 1), 25)
+        guard updatedCount != maxUnpinnedItems else { return }
+        maxUnpinnedItems = updatedCount
+        UserDefaults.standard.set(updatedCount, forKey: "ClipRewind2.MaxUnpinnedItems")
+        prune()
+        save()
+    }
+
+    func save() {
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let data = try encoder.encode(entries)
+            try data.write(to: indexURL, options: .atomic)
+        } catch { NSLog("ClipRewind2 could not save history: %@", error.localizedDescription) }
+    }
+
+    private func prune() {
+        let unpinned = entries.filter { !$0.pinned }
+        let evicted = Set(unpinned.dropFirst(maxUnpinnedItems).map(\.id))
+        let removed = entries.filter { evicted.contains($0.id) }
+        removed.forEach(removeImage)
+        entries.removeAll { evicted.contains($0.id) }
+    }
+    private func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+    private var unpinnedInsertionIndex: Int { entries.prefix(while: \.pinned).count }
+    private func removeImage(for entry: ClipboardEntry) {
+        if let url = imageURL(for: entry) { try? FileManager.default.removeItem(at: url) }
+        if let url = thumbnailURL(for: entry) { try? FileManager.default.removeItem(at: url) }
+    }
+}

@@ -1,0 +1,34 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A10000000000000000000001 /* ClipRewind2App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipRewind2App.swift; sourceTree = "<group>"; };
+		A10000000000000000000002 /* HistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryStore.swift; sourceTree = "<group>"; };
+		A10000000000000000000003 /* ClipboardMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardMonitor.swift; sourceTree = "<group>"; };
+		A10000000000000000000004 /* GlobalHotKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotKey.swift; sourceTree = "<group>"; };
+		A10000000000000000000005 /* HistoryPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryPanel.swift; sourceTree = "<group>"; };
+		A10000000000000000000006 /* ClipRewind2.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ClipRewind2.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000001 /* ClipRewind2 */ = {isa = PBXGroup; children = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005,); path = ClipRewind; sourceTree = "<group>"; };
+		B10000000000000000000002 = {isa = PBXGroup; children = (B10000000000000000000001, B10000000000000000000003,); sourceTree = "<group>"; };
+		B10000000000000000000003 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000006,); name = Products; sourceTree = "<group>"; };
+		C10000000000000000000001 /* ClipRewind2App.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001; };
+		C10000000000000000000002 /* HistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002; };
+		C10000000000000000000003 /* ClipboardMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003; };
+		C10000000000000000000004 /* GlobalHotKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004; };
+		C10000000000000000000005 /* HistoryPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005; };
+		D10000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C10000000000000000000001, C10000000000000000000002, C10000000000000000000003, C10000000000000000000004, C10000000000000000000005,); runOnlyForDeploymentPostprocessing = 0; };
+		D10000000000000000000002 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D10000000000000000000003 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		E10000000000000000000001 /* ClipRewind2 */ = {isa = PBXNativeTarget; buildConfigurationList = E10000000000000000000002; buildPhases = (D10000000000000000000001, D10000000000000000000002, D10000000000000000000003,); buildRules = (); dependencies = (); name = ClipRewind2; productName = ClipRewind2; productReference = A10000000000000000000006; productType = "com.apple.product-type.application"; };
+		E10000000000000000000003 /* Project */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600;}; buildConfigurationList = E10000000000000000000004; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = B10000000000000000000002; productRefGroup = B10000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (E10000000000000000000001,); };
+		F10000000000000000000001 /* Project Debug */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx; SWIFT_VERSION = 5.0;}; name = Debug; };
+		F10000000000000000000002 /* Project Release */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; MACOSX_DEPLOYMENT_TARGET = 14.0; SDKROOT = macosx; SWIFT_VERSION = 5.0;}; name = Release; };
+		F10000000000000000000003 /* Target Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_LSUIElement = YES; INFOPLIST_KEY_NSHighResolutionCapable = YES; INFOPLIST_KEY_CFBundleDisplayName = ClipRewind2; INFOPLIST_KEY_NSAccessibilityUsageDescription = "Accessibility access lets ClipRewind2 paste the selected clipboard item into the app you were using."; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_BUNDLE_IDENTIFIER = com.claudio.cliprewind2; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = macosx; SUPPORTED_PLATFORMS = macosx; SWIFT_VERSION = 5.0; ARCHS = arm64; ONLY_ACTIVE_ARCH = YES;}; name = Debug; };
+		F10000000000000000000004 /* Target Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_LSUIElement = YES; INFOPLIST_KEY_NSHighResolutionCapable = YES; INFOPLIST_KEY_CFBundleDisplayName = ClipRewind2; INFOPLIST_KEY_NSAccessibilityUsageDescription = "Accessibility access lets ClipRewind2 paste the selected clipboard item into the app you were using."; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_BUNDLE_IDENTIFIER = com.claudio.cliprewind2; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = macosx; SUPPORTED_PLATFORMS = macosx; SWIFT_VERSION = 5.0; ARCHS = arm64; ONLY_ACTIVE_ARCH = YES;}; name = Release; };
+		E10000000000000000000002 /* Target Configurations */ = {isa = XCConfigurationList; buildConfigurations = (F10000000000000000000003, F10000000000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		E10000000000000000000004 /* Project Configurations */ = {isa = XCConfigurationList; buildConfigurations = (F10000000000000000000001, F10000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = E10000000000000000000003;
+}

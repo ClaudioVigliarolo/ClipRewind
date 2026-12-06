@@ -1,0 +1,50 @@
+import AppKit
+import SwiftUI
+import ApplicationServices
+
+@main
+struct ClipRewind2App: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    var body: some Scene {
+        Settings { EmptyView() }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem!
+    private var panelController: HistoryPanelController!
+    private var monitor: ClipboardMonitor!
+    private let shortcutManager = ShortcutManager.shared
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        ClipRewind2Diagnostics.log("app.launch version=\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown") bundle=\(Bundle.main.bundleIdentifier ?? "unknown") pid=\(ProcessInfo.processInfo.processIdentifier) path=\(Bundle.main.bundlePath) accessibility=\(AXIsProcessTrusted()) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+        let store = HistoryStore()
+        store.load()
+        monitor = ClipboardMonitor(store: store)
+        panelController = HistoryPanelController(store: store, monitor: monitor)
+        monitor.start()
+        shortcutManager.start { [weak self] in self?.panelController.toggle() }
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "ClipRewind2")
+        statusItem.button?.toolTip = "ClipRewind2 clipboard history"
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Open Clipboard History", action: #selector(openHistory), keyEquivalent: "")
+        menu.addItem(withTitle: "Open Diagnostic Log", action: #selector(openDiagnosticLog), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit ClipRewind2", action: #selector(quit), keyEquivalent: "q")
+        menu.items.forEach { $0.target = self }
+        statusItem.menu = menu
+    }
+
+    @objc private func openHistory() { panelController.show() }
+    @objc private func openDiagnosticLog() { NSWorkspace.shared.open(ClipRewind2Diagnostics.logURL) }
+    @objc private func quit() { NSApp.terminate(nil) }
+}
+
+
+
+
