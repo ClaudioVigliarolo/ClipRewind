@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var panelController: HistoryPanelController!
     private var monitor: ClipboardMonitor!
+    private var screenshotMonitor: ScreenshotFileMonitor!
     private let shortcutManager = ShortcutManager.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -24,8 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let store = HistoryStore()
         store.load()
         monitor = ClipboardMonitor(store: store)
+        screenshotMonitor = ScreenshotFileMonitor(store: store)
         panelController = HistoryPanelController(store: store, monitor: monitor)
         monitor.start()
+        screenshotMonitor.start()
         shortcutManager.start { [weak self] in self?.panelController.toggle() }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

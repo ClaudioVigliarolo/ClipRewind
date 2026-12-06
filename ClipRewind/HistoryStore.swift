@@ -37,7 +37,7 @@ final class HistoryStore: ObservableObject {
         indexURL = directory.appendingPathComponent("history.json")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-
+    gimm
     func load() {
         guard let data = try? Data(contentsOf: indexURL), let decoded = try? decoder.decode([ClipboardEntry].self, from: data) else { return }
         let validEntries = decoded.filter { entry in entry.kind == .text || imageURL(for: entry).map { FileManager.default.fileExists(atPath: $0.path) } == true }

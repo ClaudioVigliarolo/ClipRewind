@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import os
+import UniformTypeIdentifiers
 
 enum ClipRewindDiagnostics {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.claudio.cliprewind", category: "diagnostics")
@@ -102,6 +103,11 @@ final class ClipboardMonitor {
             store.addImage(data)
         } else if let png = pasteboard.data(forType: NSPasteboard.PasteboardType("public.png")) {
             store.addImage(png)
+        } else if let imageData = pasteboard.types?.lazy
+            .filter({ UTType($0.rawValue)?.conforms(to: .image) == true })
+            .compactMap({ pasteboard.data(forType: $0) })
+            .first(where: { NSImage(data: $0) != nil }) {
+            store.addImage(imageData)
         } else if let image = pasteboard.readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage,
                   let tiff = image.tiffRepresentation {
             store.addImage(tiff)
@@ -125,5 +131,92 @@ final class ClipboardMonitor {
         ignoredChangeCount = lastChangeCount
         ClipRewindDiagnostics.log("clipboard.restore entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue) success=\(restored) changeCount=\(lastChangeCount)")
         return restored
+    }
+}
+
+/// Imports screenshot files saved by macOS Screenshot into the same local
+/// image history used for images copied to the clipboard.
+@MainActor
+final class ScreenshotFileMonitor {
+    private struct PendingFile {
+        var size: Int
+        var unchangedScans: Int
+    }
+
+    private let store: HistoryStore
+    private var directory: URL
+    private var timer: Timer?
+    private var seenPaths = Set<String>()
+    private var pendingFiles: [String: PendingFile] = [:]
+
+    init(store: HistoryStore) {
+        self.store = store
+        directory = Self.currentScreenshotDirectory()
+    }
+
+    func start() {
+        guard timer == nil else { return }
+        // Existing screenshots are not history copies. Only capture files created
+        // after monitoring begins.
+        for url in screenshotFiles(in: directory) { seenPaths.insert(url.path) }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.scan() }
+        }
+    }
+
+    private func scan() {
+        let currentDirectory = Self.currentScreenshotDirectory()
+        if currentDirectory.path != directory.path {
+            directory = currentDirectory
+            pendingFiles.removeAll()
+            for url in screenshotFiles(in: directory) { seenPaths.insert(url.path) }
+        }
+        for url in screenshotFiles(in: directory) {
+            guard !seenPaths.contains(url.path),
+                  let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+                  let size = values.fileSize,
+                  size > 0 else { continue }
+            if var pending = pendingFiles[url.path] {
+                if pending.size == size {
+                    pending.unchangedScans += 1
+                } else {
+                    pending.size = size
+                    pending.unchangedScans = 0
+                }
+                pendingFiles[url.path] = pending
+                guard pending.unchangedScans >= 1 else { continue }
+                guard let data = try? Data(contentsOf: url), NSImage(data: data) != nil else { continue }
+                store.addImage(data)
+                seenPaths.insert(url.path)
+                pendingFiles.removeValue(forKey: url.path)
+            } else {
+                pendingFiles[url.path] = PendingFile(size: size, unchangedScans: 0)
+            }
+        }
+    }
+
+    private func screenshotFiles(in directory: URL) -> [URL] {
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+
+        let imageExtensions: Set<String> = ["png", "heic", "heif", "jpg", "jpeg", "tif", "tiff"]
+        let screenshotPrefixes = ["screenshot", "screen shot", "schermata", "captura de pantalla", "bildschirmfoto", "capture d’écran", "capture d'ecran", "captura de ecrã"]
+        return urls.filter { url in
+            let name = url.deletingPathExtension().lastPathComponent.lowercased()
+            return imageExtensions.contains(url.pathExtension.lowercased())
+                && screenshotPrefixes.contains(where: name.hasPrefix)
+                && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
+    }
+
+    private static func currentScreenshotDirectory() -> URL {
+        let configuredLocation = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
+        if let configuredLocation, !configuredLocation.isEmpty {
+            return URL(fileURLWithPath: (configuredLocation as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
     }
 }
