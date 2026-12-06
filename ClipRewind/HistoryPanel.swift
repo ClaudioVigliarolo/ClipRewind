@@ -549,8 +549,6 @@ private struct HistoryPanelView: View {
             Spacer()
             Button { keyboardState.showingSettings = true } label: { Image(systemName: "gearshape").font(.system(size: 12, weight: .medium)) }
                 .buttonStyle(.plain).help("Settings").onHover { pointerIsOverInteractiveContent = $0 }
-            Button(action: store.clearUnpinned) { Image(systemName: "trash").font(.system(size: 12, weight: .medium)) }
-                .buttonStyle(.plain).help("Clear Unpinned").onHover { pointerIsOverInteractiveContent = $0 }
             Button(action: onDismiss) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary).frame(width: 26, height: 26).background(.quaternary, in: Circle()) }
                 .buttonStyle(.plain).onHover { pointerIsOverInteractiveContent = $0 }
         }.padding(.horizontal, 17).padding(.top, 16).padding(.bottom, 13)
@@ -558,7 +556,14 @@ private struct HistoryPanelView: View {
 
     private var settingsHeader: some View {
         HStack(spacing: 10) {
-            Button { keyboardState.showingSettings = false } label: { Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28) }
+            Button { keyboardState.showingSettings = false } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+                    .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+            }
                 .buttonStyle(.plain).help("Back to Clipboard History").onHover { pointerIsOverInteractiveContent = $0 }
             Text("Settings").font(.system(size: 15, weight: .semibold))
             Spacer()

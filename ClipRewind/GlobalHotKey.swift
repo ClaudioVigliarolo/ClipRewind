@@ -125,6 +125,7 @@ struct ClipboardPreferencesView: View {
     let onInteractiveHover: (Bool) -> Void
     @State private var recording = false
     @State private var maxItemsDraft = ""
+    @State private var confirmingClearUnpinned = false
     @FocusState private var maxItemsFieldFocused: Bool
     @AppStorage("ClipRewind2.AutoCloseSeconds") private var autoCloseSeconds = 0
     @AppStorage("ClipRewind2.FadeOutSeconds") private var fadeOutSeconds = 2
@@ -249,6 +250,27 @@ struct ClipboardPreferencesView: View {
                 Text("Pinned items count toward this limit and stay until you unpin or delete them. If pinned items alone exceed the limit, they are all kept.")
                     .font(.system(size: 10)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Clear Unpinned History")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("Remove unpinned items. Pinned items stay.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Button(role: .destructive) {
+                        confirmingClearUnpinned = true
+                    } label: {
+                        Label("Clear", systemImage: "trash")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .disabled(!store.entries.contains(where: { !$0.pinned }))
+                    .onHover(perform: onInteractiveHover)
+                }
             }
             HStack {
                 Spacer()
@@ -267,6 +289,12 @@ struct ClipboardPreferencesView: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { maxItemsDraft = String(store.maxItems) }
+        .confirmationDialog("Clear unpinned clipboard history?", isPresented: $confirmingClearUnpinned, titleVisibility: .visible) {
+            Button("Clear Unpinned History", role: .destructive) { store.clearUnpinned() }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This permanently removes all unpinned text and images. Pinned items will remain.")
+        }
     }
 
     private func commitMaxItemsDraft() {
