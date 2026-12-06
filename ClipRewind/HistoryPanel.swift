@@ -112,7 +112,7 @@ final class HistoryPanelController: NSObject {
         panel.setFrameOrigin(preferredPanelOrigin())
         panel.alphaValue = 1
         pointerIsInsidePanel = panel.frame.contains(NSEvent.mouseLocation)
-        ClipRewind2Diagnostics.log("panel.present target=\(previousApp?.bundleIdentifier ?? "none") accessibility=\(AXIsProcessTrusted())")
+        ClipRewindDiagnostics.log("panel.present target=\(previousApp?.bundleIdentifier ?? "none") accessibility=\(AXIsProcessTrusted())")
         // Match ClipRewind3: show the nonactivating panel without activating the
         // utility app, so the remembered target app remains the positioning context.
         panel.makeKeyAndOrderFront(nil)
@@ -182,7 +182,7 @@ final class HistoryPanelController: NSObject {
             lastExternalApp = frontmost
         }
         previousApp = lastExternalApp
-        ClipRewind2Diagnostics.log("target.capture bundle=\(previousApp?.bundleIdentifier ?? "none") pid=\(previousApp?.processIdentifier ?? 0) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+        ClipRewindDiagnostics.log("target.capture bundle=\(previousApp?.bundleIdentifier ?? "none") pid=\(previousApp?.processIdentifier ?? 0) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
     }
 
     private func preferredPanelOrigin() -> NSPoint {
@@ -206,7 +206,7 @@ final class HistoryPanelController: NSObject {
                 ]
 
                 if let fitted = candidates.first(where: { origin($0.origin, fitsIn: visible, width: width, height: height) }) {
-                    ClipRewind2Diagnostics.log("panel.position source=caret placement=\(fitted.name) x=\(Int(fitted.origin.x)) y=\(Int(fitted.origin.y))")
+                    ClipRewindDiagnostics.log("panel.position source=caret placement=\(fitted.name) x=\(Int(fitted.origin.x)) y=\(Int(fitted.origin.y))")
                     return fitted.origin
                 }
 
@@ -220,7 +220,7 @@ final class HistoryPanelController: NSObject {
                     overlapArea(at: lhs.origin, with: protectedCaret, width: width, height: height)
                         < overlapArea(at: rhs.origin, with: protectedCaret, width: width, height: height)
                 } ?? (name: "clamped", origin: clamp(candidates[0].origin, to: visible, width: width, height: height))
-                ClipRewind2Diagnostics.log("panel.position source=caret placement=\(safest.name)-clamped x=\(Int(safest.origin.x)) y=\(Int(safest.origin.y))")
+                ClipRewindDiagnostics.log("panel.position source=caret placement=\(safest.name)-clamped x=\(Int(safest.origin.x)) y=\(Int(safest.origin.y))")
                 return safest.origin
             }
         }
@@ -235,7 +235,7 @@ final class HistoryPanelController: NSObject {
         let chosenOrigin = self.origin(belowPointer, fitsIn: visible, width: panel.frame.width, height: panel.frame.height)
             ? belowPointer
             : clamp(NSPoint(x: pointer.x + margin, y: pointer.y + margin), to: visible, width: panel.frame.width, height: panel.frame.height)
-        ClipRewind2Diagnostics.log("panel.position source=pointer accessibility=\(AXIsProcessTrusted()) x=\(Int(chosenOrigin.x)) y=\(Int(chosenOrigin.y))")
+        ClipRewindDiagnostics.log("panel.position source=pointer accessibility=\(AXIsProcessTrusted()) x=\(Int(chosenOrigin.x)) y=\(Int(chosenOrigin.y))")
         return chosenOrigin
     }
 
@@ -278,7 +278,7 @@ final class HistoryPanelController: NSObject {
             if result == .success, let focusedValue {
                 candidates.append((focusedValue as! AXUIElement, application.processIdentifier, application.bundleIdentifier ?? "unknown", "target-app"))
             } else {
-                ClipRewind2Diagnostics.log("panel.anchor focused_element_unavailable app=\(application.bundleIdentifier ?? "unknown") axError=\(result.rawValue) systemError=\(systemFocusResult.rawValue)")
+                ClipRewindDiagnostics.log("panel.anchor focused_element_unavailable app=\(application.bundleIdentifier ?? "unknown") axError=\(result.rawValue) systemError=\(systemFocusResult.rawValue)")
             }
         }
 
@@ -297,7 +297,7 @@ final class HistoryPanelController: NSObject {
             _ = AXUIElementCopyAttributeValue(candidate.element, kAXSubroleAttribute as CFString, &subroleValue)
             let role = roleValue as? String ?? "unknown"
             let subrole = subroleValue as? String ?? "none"
-            ClipRewind2Diagnostics.log("panel.anchor focused_element source=\(candidate.source) app=\(candidate.bundle) role=\(role) subrole=\(subrole) enhancedError=\(enhancedResult.rawValue)")
+            ClipRewindDiagnostics.log("panel.anchor focused_element source=\(candidate.source) app=\(candidate.bundle) role=\(role) subrole=\(subrole) enhancedError=\(enhancedResult.rawValue)")
 
             var rangeValue: CFTypeRef?
             let rangeResult = AXUIElementCopyAttributeValue(
@@ -311,7 +311,7 @@ final class HistoryPanelController: NSObject {
                     let caretIndex = selectedRange.location + selectedRange.length
                     let zeroLengthRange = CFRange(location: caretIndex, length: 0)
                     if let bounds = bounds(for: zeroLengthRange, in: candidate.element), bounds.height > 0, bounds.width <= 2 {
-                        ClipRewind2Diagnostics.log("panel.anchor source=insertion_range app=\(candidate.bundle) caretIndex=\(caretIndex) width=\(Int(bounds.width)) x=\(Int(bounds.minX)) y=\(Int(bounds.minY))")
+                        ClipRewindDiagnostics.log("panel.anchor source=insertion_range app=\(candidate.bundle) caretIndex=\(caretIndex) width=\(Int(bounds.width)) x=\(Int(bounds.minX)) y=\(Int(bounds.minY))")
                         return convertAXRectToAppKit(bounds)
                     }
 
@@ -319,7 +319,7 @@ final class HistoryPanelController: NSObject {
                         let precedingCharacter = CFRange(location: caretIndex - 1, length: 1)
                         if let characterBounds = bounds(for: precedingCharacter, in: candidate.element) {
                             let caretRect = CGRect(x: characterBounds.maxX, y: characterBounds.minY, width: 1, height: characterBounds.height)
-                            ClipRewind2Diagnostics.log("panel.anchor source=preceding_character app=\(candidate.bundle) caretIndex=\(caretIndex) x=\(Int(caretRect.minX)) y=\(Int(caretRect.minY))")
+                            ClipRewindDiagnostics.log("panel.anchor source=preceding_character app=\(candidate.bundle) caretIndex=\(caretIndex) x=\(Int(caretRect.minX)) y=\(Int(caretRect.minY))")
                             return convertAXRectToAppKit(caretRect)
                         }
                     }
@@ -333,7 +333,7 @@ final class HistoryPanelController: NSObject {
             ]
             let isTextInput = textInputRoles.contains(role) || subrole == (kAXSearchFieldSubrole as String)
             guard isTextInput, let frame = frame(of: candidate.element) else {
-                ClipRewind2Diagnostics.log("panel.anchor no_text_caret app=\(candidate.bundle) role=\(role) rangeError=\(rangeResult.rawValue)")
+                ClipRewindDiagnostics.log("panel.anchor no_text_caret app=\(candidate.bundle) role=\(role) rangeError=\(rangeResult.rawValue)")
                 continue
             }
 
@@ -345,17 +345,17 @@ final class HistoryPanelController: NSObject {
                 if AXValueGetValue(rangeValue as! AXValue, .cfRange, &selectedRange), selectedRange.location >= 0 {
                     let caretIndex = selectedRange.location + selectedRange.length
                     if let estimate = estimatedCaret(in: candidate.element, atUTF16Index: caretIndex, frame: frame) {
-                        ClipRewind2Diagnostics.log("panel.anchor source=estimated_text_range app=\(candidate.bundle) role=\(role) caretIndex=\(caretIndex) x=\(Int(estimate.minX))")
+                        ClipRewindDiagnostics.log("panel.anchor source=estimated_text_range app=\(candidate.bundle) role=\(role) caretIndex=\(caretIndex) x=\(Int(estimate.minX))")
                         return convertAXRectToAppKit(estimate)
                     }
                 }
             }
 
-            ClipRewind2Diagnostics.log("panel.anchor source=text_input_frame app=\(candidate.bundle) role=\(role) rangeError=\(rangeResult.rawValue)")
+            ClipRewindDiagnostics.log("panel.anchor source=text_input_frame app=\(candidate.bundle) role=\(role) rangeError=\(rangeResult.rawValue)")
             return convertAXRectToAppKit(frame)
         }
 
-        ClipRewind2Diagnostics.log("panel.anchor no_focused_text_input systemError=\(systemFocusResult.rawValue)")
+        ClipRewindDiagnostics.log("panel.anchor no_focused_text_input systemError=\(systemFocusResult.rawValue)")
         return nil
     }
 
@@ -413,17 +413,17 @@ final class HistoryPanelController: NSObject {
     }
 
     private func paste(_ entry: ClipboardEntry) {
-        ClipRewind2Diagnostics.log("paste.begin entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue)")
+        ClipRewindDiagnostics.log("paste.begin entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue)")
         let restored = monitor.restore(entry)
         let target = previousApp
-        ClipRewind2Diagnostics.log("paste.restore result=\(restored) target=\(target?.bundleIdentifier ?? "none") accessibility=\(AXIsProcessTrusted())")
+        ClipRewindDiagnostics.log("paste.restore result=\(restored) target=\(target?.bundleIdentifier ?? "none") accessibility=\(AXIsProcessTrusted())")
         if UserDefaults.standard.bool(forKey: "ClipRewind2.CloseOnPaste") {
             dismiss()
         }
         guard restored else { return }
         guard AccessibilityPermission.isGranted else {
             _ = AccessibilityPermission.requestOnceIfNeeded()
-            ClipRewind2Diagnostics.log("paste.skipped reason=accessibility_permission_missing manual_paste_available=true")
+            ClipRewindDiagnostics.log("paste.skipped reason=accessibility_permission_missing manual_paste_available=true")
             let notice = NSUserNotification()
             notice.title = "Clipboard item ready"
             notice.informativeText = "Accessibility is off. Press Command–V to paste the selected item."
@@ -431,17 +431,17 @@ final class HistoryPanelController: NSObject {
             return
         }
         let activationResult = target?.activate(options: []) ?? false
-        ClipRewind2Diagnostics.log("paste.activate result=\(activationResult) targetActive=\(target?.isActive ?? false)")
+        ClipRewindDiagnostics.log("paste.activate result=\(activationResult) targetActive=\(target?.isActive ?? false)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
             let source = CGEventSource(stateID: .hidSystemState)
             let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
             let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
             down?.flags = .maskCommand
             up?.flags = .maskCommand
-            ClipRewind2Diagnostics.log("paste.event created=\(down != nil && up != nil) targetActive=\(target?.isActive ?? false) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+            ClipRewindDiagnostics.log("paste.event created=\(down != nil && up != nil) targetActive=\(target?.isActive ?? false) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
             down?.post(tap: .cghidEventTap)
             up?.post(tap: .cghidEventTap)
-            ClipRewind2Diagnostics.log("paste.event posted=true")
+            ClipRewindDiagnostics.log("paste.event posted=true")
         }
     }
 
@@ -542,7 +542,7 @@ private struct HistoryPanelView: View {
                     .frame(width: 34, height: 34).background(LinearGradient(colors: [.indigo, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 11))
                     .contentShape(RoundedRectangle(cornerRadius: 11))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("ClipRewind2").font(.system(size: 15, weight: .semibold))
+                    Text("ClipRewind").font(.system(size: 15, weight: .semibold))
                     Text("CLIPBOARD HISTORY").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.15).foregroundStyle(.secondary)
                 }
             }
@@ -628,7 +628,7 @@ private struct EntryCard: View {
             .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
             .offset(x: actionsExpanded ? -5 : 0, y: dragOffset)
             .onTapGesture {
-                ClipRewind2Diagnostics.log("ui.item_click entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue)")
+                ClipRewindDiagnostics.log("ui.item_click entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue)")
                 onSelect()
                 onPaste()
             }
@@ -642,7 +642,7 @@ private struct EntryCard: View {
                 }
                 .onEnded { value in
                     withAnimation(.snappy(duration: 0.2)) {
-                        ClipRewind2Diagnostics.log("ui.item_drag_end entry=\(entry.id.uuidString) deltaY=\(Int(value.translation.height))")
+                        ClipRewindDiagnostics.log("ui.item_drag_end entry=\(entry.id.uuidString) deltaY=\(Int(value.translation.height))")
                         reorder(from: dragStartIndex, by: value.translation.height)
                         dragOffset = 0
                         dragStartIndex = nil

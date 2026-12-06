@@ -16,8 +16,8 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "E10000000000000000000001"
-               BuildableName = "ClipRewind2.app"
-               ReferencedContainer = "container:ClipRewind2.xcodeproj">
+               BuildableName = "ClipRewind.app"
+               ReferencedContainer = "container:ClipRewind.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -45,8 +45,8 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "E10000000000000000000001"
-            BuildableName = "ClipRewind2.app"
-            ReferencedContainer = "container:ClipRewind2.xcodeproj">
+            BuildableName = "ClipRewind.app"
+            ReferencedContainer = "container:ClipRewind.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -61,8 +61,8 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "E10000000000000000000001"
-            BuildableName = "ClipRewind2.app"
-            ReferencedContainer = "container:ClipRewind2.xcodeproj">
+            BuildableName = "ClipRewind.app"
+            ReferencedContainer = "container:ClipRewind.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

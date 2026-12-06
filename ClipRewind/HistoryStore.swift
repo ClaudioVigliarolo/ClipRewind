@@ -126,7 +126,7 @@ final class HistoryStore: ObservableObject {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try encoder.encode(entries)
             try data.write(to: indexURL, options: .atomic)
-        } catch { NSLog("ClipRewind2 could not save history: %@", error.localizedDescription) }
+        } catch { NSLog("ClipRewind could not save history: %@", error.localizedDescription) }
     }
 
     private func prune() {

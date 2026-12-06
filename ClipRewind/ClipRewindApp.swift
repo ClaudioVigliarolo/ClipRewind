@@ -3,7 +3,7 @@ import SwiftUI
 import ApplicationServices
 
 @main
-struct ClipRewind2App: App {
+struct ClipRewindApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        ClipRewind2Diagnostics.log("app.launch version=\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown") bundle=\(Bundle.main.bundleIdentifier ?? "unknown") pid=\(ProcessInfo.processInfo.processIdentifier) path=\(Bundle.main.bundlePath) accessibility=\(AXIsProcessTrusted()) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+        ClipRewindDiagnostics.log("app.launch version=\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown") bundle=\(Bundle.main.bundleIdentifier ?? "unknown") pid=\(ProcessInfo.processInfo.processIdentifier) path=\(Bundle.main.bundlePath) accessibility=\(AXIsProcessTrusted()) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
         let store = HistoryStore()
         store.load()
         monitor = ClipboardMonitor(store: store)
@@ -29,21 +29,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shortcutManager.start { [weak self] in self?.panelController.toggle() }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "ClipRewind2")
-        statusItem.button?.toolTip = "ClipRewind2 clipboard history"
+        statusItem.button?.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "ClipRewind")
+        statusItem.button?.toolTip = "ClipRewind clipboard history"
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Clipboard History", action: #selector(openHistory), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "")
         menu.addItem(withTitle: "Open Diagnostic Log", action: #selector(openDiagnosticLog), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit ClipRewind2", action: #selector(quit), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit ClipRewind", action: #selector(quit), keyEquivalent: "q")
         menu.items.forEach { $0.target = self }
         statusItem.menu = menu
     }
 
     @objc private func openHistory() { panelController.show() }
     @objc private func openSettings() { panelController.showSettings() }
-    @objc private func openDiagnosticLog() { NSWorkspace.shared.open(ClipRewind2Diagnostics.logURL) }
+    @objc private func openDiagnosticLog() { NSWorkspace.shared.open(ClipRewindDiagnostics.logURL) }
     @objc private func quit() { NSApp.terminate(nil) }
 }
 

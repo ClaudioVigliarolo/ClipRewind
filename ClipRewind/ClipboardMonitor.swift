@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import os
 
-enum ClipRewind2Diagnostics {
+enum ClipRewindDiagnostics {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.claudio.cliprewind", category: "diagnostics")
     private static let formatter = ISO8601DateFormatter()
     private static let fileLock = NSLock()
@@ -45,7 +45,7 @@ enum AccessibilityPermission {
     static func requestOnceIfNeeded() -> Bool {
         guard !isGranted else { return true }
         guard !UserDefaults.standard.bool(forKey: didRequestKey) else {
-            ClipRewind2Diagnostics.log("accessibility.request skipped=already_requested")
+            ClipRewindDiagnostics.log("accessibility.request skipped=already_requested")
             return false
         }
 
@@ -55,7 +55,7 @@ enum AccessibilityPermission {
         let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let options = [promptKey: true] as CFDictionary
         let trusted = AXIsProcessTrustedWithOptions(options)
-        ClipRewind2Diagnostics.log("accessibility.request prompted=true trustedImmediately=\(trusted)")
+        ClipRewindDiagnostics.log("accessibility.request prompted=true trustedImmediately=\(trusted)")
         return trusted
     }
 
@@ -93,7 +93,7 @@ final class ClipboardMonitor {
         lastChangeCount = count
         if ignoredChangeCount == count {
             ignoredChangeCount = nil
-            ClipRewind2Diagnostics.log("clipboard.poll ignored_restore count=\(count)")
+            ClipRewindDiagnostics.log("clipboard.poll ignored_restore count=\(count)")
             return
         }
 
@@ -123,7 +123,7 @@ final class ClipboardMonitor {
         }
         lastChangeCount = pasteboard.changeCount
         ignoredChangeCount = lastChangeCount
-        ClipRewind2Diagnostics.log("clipboard.restore entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue) success=\(restored) changeCount=\(lastChangeCount)")
+        ClipRewindDiagnostics.log("clipboard.restore entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue) success=\(restored) changeCount=\(lastChangeCount)")
         return restored
     }
 }
