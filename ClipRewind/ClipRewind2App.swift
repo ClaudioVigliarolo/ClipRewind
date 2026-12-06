@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.toolTip = "ClipRewind2 clipboard history"
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Clipboard History", action: #selector(openHistory), keyEquivalent: "")
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "")
         menu.addItem(withTitle: "Open Diagnostic Log", action: #selector(openDiagnosticLog), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit ClipRewind2", action: #selector(quit), keyEquivalent: "q")
@@ -41,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openHistory() { panelController.show() }
+    @objc private func openSettings() { panelController.showSettings() }
     @objc private func openDiagnosticLog() { NSWorkspace.shared.open(ClipRewind2Diagnostics.logURL) }
     @objc private func quit() { NSApp.terminate(nil) }
 }

@@ -124,12 +124,18 @@ struct ClipboardPreferencesView: View {
     @ObservedObject var store: HistoryStore
     let onInteractiveHover: (Bool) -> Void
     @State private var recording = false
-    @State private var accessibilityGranted = AccessibilityPermission.isGranted
 
     init(manager: ShortcutManager, store: HistoryStore, onInteractiveHover: @escaping (Bool) -> Void = { _ in }) {
         self.manager = manager
         self.store = store
         self.onInteractiveHover = onInteractiveHover
+    }
+
+    private var maxItemsBinding: Binding<Int> {
+        Binding(
+            get: { store.maxItems },
+            set: { store.setMaxItems($0) }
+        )
     }
 
     var body: some View {
@@ -162,51 +168,26 @@ struct ClipboardPreferencesView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 7) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Automatic paste")
-                            .font(.system(size: 11, weight: .medium))
-                        Text(accessibilityGranted ? "Accessibility access is on." : "Enable the running ClipRewind2 app in Accessibility settings.")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack(spacing: 6) {
-                        Button("Open Settings") { AccessibilityPermission.openSettings() }
-                            .controlSize(.small)
-                        Button("Show App") {
-                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                        }
-                        .controlSize(.small)
-                        if !accessibilityGranted {
-                            Button("Request Again") { AccessibilityPermission.retryRequest() }
-                                .controlSize(.small)
-                        }
-                    }
-                    .onHover(perform: onInteractiveHover)
-                }
-                Text("With Accessibility enabled, the panel opens beside the text caret or focused field; otherwise it opens near the pointer.")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
 
             VStack(alignment: .leading, spacing: 9) {
                 Text("HISTORY").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(.secondary)
-                Stepper(value: Binding(
-                    get: { store.maxUnpinnedItems },
-                    set: { store.setMaxUnpinnedItems($0) }
-                ), in: 1...25) {
-                    HStack {
-                        Text("Maximum items")
-                        Spacer()
-                        Text("\(store.maxUnpinnedItems)").monospacedDigit().foregroundStyle(.secondary)
-                    }
+                HStack {
+                    Text("Maximum items")
+                    Spacer()
+                    TextField("1–100", value: maxItemsBinding, format: .number.precision(.fractionLength(0)))
+                        .frame(width: 62)
+                        .multilineTextAlignment(.trailing)
+                        .textFieldStyle(.roundedBorder)
+                        .help("Enter a whole number from 1 to 100")
+                    Stepper("Adjust maximum items", value: maxItemsBinding, in: 1...100)
+                        .labelsHidden()
+                        .fixedSize()
                 }
                 .onHover(perform: onInteractiveHover)
-                Text("Pinned items are kept until you unpin or delete them.")
+                Text("Pinned items count toward this limit and stay until you unpin or delete them. If pinned items alone exceed the limit, they are all kept.")
                     .font(.system(size: 10)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -214,7 +195,7 @@ struct ClipboardPreferencesView: View {
                 Spacer()
                 Button("Restore Defaults") {
                     manager.setBinding(.defaultBinding)
-                    store.setMaxUnpinnedItems(25)
+                    store.setMaxItems(25)
                 }
                 .controlSize(.small)
             }
@@ -222,10 +203,6 @@ struct ClipboardPreferencesView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { accessibilityGranted = AccessibilityPermission.isGranted }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            accessibilityGranted = AccessibilityPermission.isGranted
-        }
     }
 }
 

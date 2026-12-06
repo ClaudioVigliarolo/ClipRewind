@@ -98,7 +98,8 @@ final class HistoryPanelController: NSObject {
     private func presentPanel() {
         panel.setFrameOrigin(preferredPanelOrigin())
         ClipRewind2Diagnostics.log("panel.present target=\(previousApp?.bundleIdentifier ?? "none") accessibility=\(AXIsProcessTrusted())")
-        NSApp.activate(ignoringOtherApps: true)
+        // Match ClipRewind3: show the nonactivating panel without activating the
+        // utility app, so the remembered target app remains the positioning context.
         panel.makeKeyAndOrderFront(nil)
     }
     func dismiss() {
@@ -351,6 +352,8 @@ private struct HistoryPanelView: View {
                 }
             }
             Spacer()
+            Button { keyboardState.showingSettings = true } label: { Image(systemName: "gearshape").font(.system(size: 12, weight: .medium)) }
+                .buttonStyle(.plain).help("Settings").onHover { pointerIsOverInteractiveContent = $0 }
             Button(action: store.clearUnpinned) { Image(systemName: "trash").font(.system(size: 12, weight: .medium)) }
                 .buttonStyle(.plain).help("Clear Unpinned").onHover { pointerIsOverInteractiveContent = $0 }
             Button(action: onDismiss) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary).frame(width: 26, height: 26).background(.quaternary, in: Circle()) }

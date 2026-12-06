@@ -21,15 +21,18 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
 @MainActor
 final class HistoryStore: ObservableObject {
     @Published private(set) var entries: [ClipboardEntry] = []
-    @Published private(set) var maxUnpinnedItems: Int
+    @Published private(set) var maxItems: Int
     private let directory: URL
     private let indexURL: URL
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
     init() {
-        let savedLimit = UserDefaults.standard.object(forKey: "ClipRewind2.MaxUnpinnedItems") as? Int ?? 25
-        maxUnpinnedItems = min(max(savedLimit, 1), 25)
+        let defaults = UserDefaults.standard
+        let savedLimit = (defaults.object(forKey: "ClipRewind2.MaxItems") as? Int)
+            ?? (defaults.object(forKey: "ClipRewind2.MaxUnpinnedItems") as? Int)
+            ?? 25
+        maxItems = min(max(savedLimit, 1), 100)
         directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ClipRewind2", isDirectory: true)
         indexURL = directory.appendingPathComponent("history.json")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -109,11 +112,11 @@ final class HistoryStore: ObservableObject {
         entries.removeAll { !$0.pinned }; save()
     }
 
-    func setMaxUnpinnedItems(_ count: Int) {
-        let updatedCount = min(max(count, 1), 25)
-        guard updatedCount != maxUnpinnedItems else { return }
-        maxUnpinnedItems = updatedCount
-        UserDefaults.standard.set(updatedCount, forKey: "ClipRewind2.MaxUnpinnedItems")
+    func setMaxItems(_ count: Int) {
+        let updatedCount = min(max(count, 1), 100)
+        guard updatedCount != maxItems else { return }
+        maxItems = updatedCount
+        UserDefaults.standard.set(updatedCount, forKey: "ClipRewind2.MaxItems")
         prune()
         save()
     }
@@ -127,8 +130,10 @@ final class HistoryStore: ObservableObject {
     }
 
     private func prune() {
+        let pinnedCount = entries.filter(\.pinned).count
+        let unpinnedToKeep = max(0, maxItems - pinnedCount)
         let unpinned = entries.filter { !$0.pinned }
-        let evicted = Set(unpinned.dropFirst(maxUnpinnedItems).map(\.id))
+        let evicted = Set(unpinned.dropFirst(unpinnedToKeep).map(\.id))
         let removed = entries.filter { evicted.contains($0.id) }
         removed.forEach(removeImage)
         entries.removeAll { evicted.contains($0.id) }
