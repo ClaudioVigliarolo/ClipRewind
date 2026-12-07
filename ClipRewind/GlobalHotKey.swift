@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import Combine
+import ServiceManagement
 import SwiftUI
 
 struct ShortcutBinding: Equatable {
@@ -126,12 +127,76 @@ final class ShortcutManager: ObservableObject {
     private func relevantFlags(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags { flags.intersection(Self.shortcutFlags) }
 }
 
+@MainActor
+final class LaunchAtLoginManager: ObservableObject {
+    static let shared = LaunchAtLoginManager()
+    private static let preferenceKey = "ClipRewind2.LaunchAtLogin"
+
+    @Published private(set) var status: SMAppService.Status
+    @Published private(set) var statusMessage = ""
+
+    private let service = SMAppService.mainApp
+    private let defaults = UserDefaults.standard
+
+    private init() {
+        status = service.status
+    }
+
+    var isEnabled: Bool {
+        (defaults.object(forKey: Self.preferenceKey) as? Bool) ?? true
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Self.preferenceKey)
+        applyPreference()
+    }
+
+    func applyPreference() {
+        if isEnabled {
+            if service.status != .enabled && service.status != .requiresApproval {
+                do { try service.register() }
+                catch { statusMessage = "Could not enable startup: \(error.localizedDescription)" }
+            }
+        } else if service.status != .notRegistered {
+            do { try service.unregister() }
+            catch { statusMessage = "Could not disable startup: \(error.localizedDescription)" }
+        }
+        refreshStatus()
+    }
+
+    func refreshStatus() {
+        status = service.status
+        if !isEnabled {
+            statusMessage = "ClipRewind will not open automatically."
+        } else {
+            switch status {
+            case .enabled:
+                statusMessage = "ClipRewind opens when you log in."
+            case .requiresApproval:
+                statusMessage = "Allow ClipRewind in System Settings → General → Login Items."
+            case .notRegistered:
+                statusMessage = "ClipRewind could not register as a login item."
+            case .notFound:
+                statusMessage = "Login item service is unavailable for this app location."
+            @unknown default:
+                statusMessage = "Check System Settings → General → Login Items."
+            }
+        }
+    }
+
+    func openLoginItemsSettings() {
+        SMAppService.openSystemSettingsLoginItems()
+    }
+}
+
 struct ClipboardPreferencesView: View {
     @ObservedObject var manager: ShortcutManager
     @ObservedObject var store: HistoryStore
     let onInteractiveHover: (Bool) -> Void
     @State private var recording = false
     @State private var shortcutChoice: ShortcutChoice
+    @ObservedObject private var launchAtLoginManager = LaunchAtLoginManager.shared
+    @AppStorage("ClipRewind2.LaunchAtLogin") private var launchAtLogin = true
     @State private var maxItemsDraft = ""
     @State private var confirmingClearUnpinned = false
     @FocusState private var maxItemsFieldFocused: Bool
@@ -163,6 +228,7 @@ struct ClipboardPreferencesView: View {
     }
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 9) {
                 Text("OPEN CLIPBOARD HISTORY")
@@ -209,6 +275,20 @@ struct ClipboardPreferencesView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Toggle("Open ClipRewind at startup", isOn: $launchAtLogin)
+                    .toggleStyle(.switch)
+                    .onHover(perform: onInteractiveHover)
+                    .onChange(of: launchAtLogin) { _, enabled in launchAtLoginManager.setEnabled(enabled) }
+                Text(launchAtLoginManager.statusMessage)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if launchAtLogin && launchAtLoginManager.status == .requiresApproval {
+                    Button("Open Login Items Settings") { launchAtLoginManager.openLoginItemsSettings() }
+                        .buttonStyle(.link)
+                        .font(.system(size: 10))
+                        .onHover(perform: onInteractiveHover)
+                }
             }
 
             Divider()
@@ -320,8 +400,14 @@ struct ClipboardPreferencesView: View {
             Spacer(minLength: 0)
         }
         .padding(16)
+        }
+        .scrollIndicators(.hidden)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { maxItemsDraft = String(store.maxItems) }
+        .onHover(perform: onInteractiveHover)
+        .onAppear {
+            maxItemsDraft = String(store.maxItems)
+            launchAtLoginManager.refreshStatus()
+        }
         .onChange(of: manager.binding) { _, binding in
             if binding == .defaultBinding {
                 shortcutChoice = .controlR

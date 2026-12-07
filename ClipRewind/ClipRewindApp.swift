@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        LaunchAtLoginManager.shared.applyPreference()
         ClipRewindDiagnostics.log("app.launch version=\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown") bundle=\(Bundle.main.bundleIdentifier ?? "unknown") pid=\(ProcessInfo.processInfo.processIdentifier) path=\(Bundle.main.bundlePath) accessibility=\(AXIsProcessTrusted()) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
         let store = HistoryStore()
         store.load()
@@ -42,6 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Quit ClipRewind", action: #selector(quit), keyEquivalent: "q")
         menu.items.forEach { $0.target = self }
         statusItem.menu = menu
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        LaunchAtLoginManager.shared.refreshStatus()
     }
 
     @objc private func openHistory() { panelController.show() }
