@@ -229,8 +229,8 @@ struct ClipboardPreferencesView: View {
 
     var body: some View {
         ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 11) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("OPEN CLIPBOARD HISTORY")
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .tracking(0.8)
@@ -239,23 +239,31 @@ struct ClipboardPreferencesView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Open shortcut").font(.system(size: 13, weight: .medium))
                         Text("Choose a preset or use a custom shortcut.")
-                            .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer(minLength: 4)
+                    .frame(width: 190, alignment: .leading)
+                    Spacer(minLength: 0)
                     Picker("Open shortcut", selection: $shortcutChoice) {
                         Text("⌃R").tag(ShortcutChoice.controlR)
                         Text("⌥⌘V").tag(ShortcutChoice.optionCommandV)
                         Text("Custom").tag(ShortcutChoice.custom)
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 174)
+                    .controlSize(.small)
+                    .labelsHidden()
+                    .frame(width: 132, alignment: .trailing)
+                    .layoutPriority(1)
                     .onHover(perform: onInteractiveHover)
                     .onChange(of: shortcutChoice) { _, choice in selectShortcut(choice) }
                 }
+                Text(manager.statusMessage)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if shortcutChoice == .custom {
                     HStack {
-                        Text("Custom shortcut").font(.system(size: 12, weight: .medium))
-                        Spacer(minLength: 4)
+                        Spacer(minLength: 0)
                         ZStack {
                             RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor))
                             RoundedRectangle(cornerRadius: 8).strokeBorder(recording ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
@@ -271,10 +279,12 @@ struct ClipboardPreferencesView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(manager.statusMessage)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("GENERAL").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(.secondary)
                 Toggle("Open ClipRewind at startup", isOn: $launchAtLogin)
                     .toggleStyle(.switch)
                     .onHover(perform: onInteractiveHover)
@@ -293,7 +303,7 @@ struct ClipboardPreferencesView: View {
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text("PANEL").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(.secondary)
                 HStack {
                     Text("Close after inactivity")
@@ -337,7 +347,7 @@ struct ClipboardPreferencesView: View {
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text("HISTORY").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(.secondary)
                 HStack {
                     Text("Maximum items")
@@ -397,9 +407,11 @@ struct ClipboardPreferencesView: View {
                 }
                 .controlSize(.small)
             }
-            Spacer(minLength: 0)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+        .fixedSize(horizontal: false, vertical: true)
         }
         .scrollIndicators(.hidden)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import ApplicationServices
 import Carbon
+@preconcurrency import UserNotifications
 
 private final class HistoryPanel: NSPanel {
     var onKeyDown: ((NSEvent) -> Bool)?
@@ -424,10 +425,14 @@ final class HistoryPanelController: NSObject {
         guard AccessibilityPermission.isGranted else {
             _ = AccessibilityPermission.requestOnceIfNeeded()
             ClipRewindDiagnostics.log("paste.skipped reason=accessibility_permission_missing manual_paste_available=true")
-            let notice = NSUserNotification()
-            notice.title = "Clipboard item ready"
-            notice.informativeText = "Accessibility is off. Press Command–V to paste the selected item."
-            NSUserNotificationCenter.default.deliver(notice)
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { authorized, _ in
+                guard authorized else { return }
+                let content = UNMutableNotificationContent()
+                content.title = "Clipboard item ready"
+                content.body = "Accessibility is off. Press Command–V to paste the selected item."
+                let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+                UNUserNotificationCenter.current().add(request)
+            }
             return
         }
         let activationResult = target?.activate(options: []) ?? false
