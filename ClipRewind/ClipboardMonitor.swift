@@ -104,7 +104,11 @@ final class ClipboardMonitor {
         let copiedFiles = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?
             .compactMap { ($0 as? URL)?.standardizedFileURL } ?? []
         if !copiedFiles.isEmpty {
-            store.addFiles(copiedFiles)
+            if UserDefaults.standard.bool(forKey: "ClipRewind2.TrackFiles") {
+                store.addFiles(copiedFiles)
+            } else {
+                ClipRewindDiagnostics.log("clipboard.poll ignored_file_copy count=\(copiedFiles.count) reason=setting_disabled")
+            }
         // If a non-file copy contains an image plus text/URL fallback, keep it
         // as a single image entry.
         } else if let data = pasteboard.data(forType: .tiff) {

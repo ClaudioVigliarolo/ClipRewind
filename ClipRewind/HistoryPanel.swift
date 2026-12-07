@@ -117,6 +117,19 @@ final class HistoryPanelController: NSObject {
         // Match ClipRewind3: show the nonactivating panel without activating the
         // utility app, so the remembered target app remains the positioning context.
         panel.makeKeyAndOrderFront(nil)
+        let target = previousApp
+        let initialOrigin = panel.frame.origin
+        for delay in [0.12, 0.32] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak target] in
+                guard let self, let target, self.panel.isVisible,
+                      self.previousApp?.processIdentifier == target.processIdentifier,
+                      self.panel.frame.origin == initialOrigin,
+                      let caret = self.caretBounds(for: target),
+                      let caretOrigin = self.panelOrigin(forCaret: caret) else { return }
+                self.panel.setFrameOrigin(caretOrigin)
+                ClipRewindDiagnostics.log("panel.position refreshed source=focused_input x=\(Int(caretOrigin.x)) y=\(Int(caretOrigin.y))")
+            }
+        }
         resetIdleCloseTimer()
     }
     func dismiss() {
@@ -188,42 +201,7 @@ final class HistoryPanelController: NSObject {
 
     private func preferredPanelOrigin() -> NSPoint {
         if let caret = caretBounds(for: previousApp) {
-            let caretCenter = NSPoint(x: caret.midX, y: caret.midY)
-            let screen = NSScreen.screens.first(where: { $0.frame.contains(caretCenter) })
-                ?? NSScreen.screens.first(where: { $0.frame.intersects(caret) })
-                ?? NSScreen.main
-            if let screen {
-                let visible = screen.visibleFrame
-                let margin: CGFloat = 12
-                let width = panel.frame.width
-                let height = panel.frame.height
-                // AppKit coordinates have a bottom-left origin. This first candidate
-                // places the panel's top-left just after the insertion point, below it.
-                let candidates: [(name: String, origin: NSPoint)] = [
-                    ("after-caret-below-right", NSPoint(x: caret.maxX + margin, y: caret.minY - margin - height)),
-                    ("after-caret-above-right", NSPoint(x: caret.maxX + margin, y: caret.maxY + margin)),
-                    ("before-caret-below-left", NSPoint(x: caret.minX - margin - width, y: caret.minY - margin - height)),
-                    ("before-caret-above-left", NSPoint(x: caret.minX - margin - width, y: caret.maxY + margin))
-                ]
-
-                if let fitted = candidates.first(where: { origin($0.origin, fitsIn: visible, width: width, height: height) }) {
-                    ClipRewindDiagnostics.log("panel.position source=caret placement=\(fitted.name) x=\(Int(fitted.origin.x)) y=\(Int(fitted.origin.y))")
-                    return fitted.origin
-                }
-
-                // If no side fits completely, keep the panel on-screen and choose the
-                // clamped placement that covers the least of the caret area.
-                let protectedCaret = caret.insetBy(dx: -margin, dy: -margin)
-                let clampedCandidates = candidates.map { candidate in
-                    (name: candidate.name, origin: clamp(candidate.origin, to: visible, width: width, height: height))
-                }
-                let safest = clampedCandidates.min { lhs, rhs in
-                    overlapArea(at: lhs.origin, with: protectedCaret, width: width, height: height)
-                        < overlapArea(at: rhs.origin, with: protectedCaret, width: width, height: height)
-                } ?? (name: "clamped", origin: clamp(candidates[0].origin, to: visible, width: width, height: height))
-                ClipRewindDiagnostics.log("panel.position source=caret placement=\(safest.name)-clamped x=\(Int(safest.origin.x)) y=\(Int(safest.origin.y))")
-                return safest.origin
-            }
+            if let origin = panelOrigin(forCaret: caret) { return origin }
         }
 
         // Without Accessibility, the caret cannot be queried. Keep the existing
@@ -232,12 +210,58 @@ final class HistoryPanelController: NSObject {
         let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return .zero }
         let margin: CGFloat = 14
-        let belowPointer = NSPoint(x: pointer.x + margin, y: pointer.y - margin - panel.frame.height)
-        let chosenOrigin = self.origin(belowPointer, fitsIn: visible, width: panel.frame.width, height: panel.frame.height)
-            ? belowPointer
-            : clamp(NSPoint(x: pointer.x + margin, y: pointer.y + margin), to: visible, width: panel.frame.width, height: panel.frame.height)
-        ClipRewindDiagnostics.log("panel.position source=pointer accessibility=\(AXIsProcessTrusted()) x=\(Int(chosenOrigin.x)) y=\(Int(chosenOrigin.y))")
+        let width = panel.frame.width
+        let height = panel.frame.height
+        let candidates: [(name: String, origin: NSPoint)] = [
+            ("below-right", NSPoint(x: pointer.x + margin, y: pointer.y - margin - height)),
+            ("below-left", NSPoint(x: pointer.x - margin - width, y: pointer.y - margin - height)),
+            ("above-right", NSPoint(x: pointer.x + margin, y: pointer.y + margin)),
+            ("above-left", NSPoint(x: pointer.x - margin - width, y: pointer.y + margin))
+        ]
+        let chosen = candidates.first(where: { origin($0.origin, fitsIn: visible, width: width, height: height) })
+            ?? candidates
+                .map { (name: $0.name, origin: clamp($0.origin, to: visible, width: width, height: height)) }
+                .min { lhs, rhs in
+                    overlapArea(at: lhs.origin, with: CGRect(x: pointer.x - margin, y: pointer.y - margin, width: margin * 2, height: margin * 2), width: width, height: height)
+                        < overlapArea(at: rhs.origin, with: CGRect(x: pointer.x - margin, y: pointer.y - margin, width: margin * 2, height: margin * 2), width: width, height: height)
+                } ?? (name: "clamped", origin: clamp(candidates[0].origin, to: visible, width: width, height: height))
+        let chosenOrigin = chosen.origin
+        ClipRewindDiagnostics.log("panel.position source=pointer placement=\(chosen.name) accessibility=\(AXIsProcessTrusted()) x=\(Int(chosenOrigin.x)) y=\(Int(chosenOrigin.y))")
         return chosenOrigin
+    }
+
+    private func panelOrigin(forCaret caret: CGRect) -> NSPoint? {
+        let caretCenter = NSPoint(x: caret.midX, y: caret.midY)
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(caretCenter) })
+            ?? NSScreen.screens.first(where: { $0.frame.intersects(caret) })
+            ?? NSScreen.main
+        guard let screen else { return nil }
+        let visible = screen.visibleFrame
+        let margin: CGFloat = 12
+        let width = panel.frame.width
+        let height = panel.frame.height
+        let candidates: [(name: String, origin: NSPoint)] = [
+            ("after-caret-below-right", NSPoint(x: caret.maxX + margin, y: caret.minY - margin - height)),
+            ("after-caret-above-right", NSPoint(x: caret.maxX + margin, y: caret.maxY + margin)),
+            ("before-caret-below-left", NSPoint(x: caret.minX - margin - width, y: caret.minY - margin - height)),
+            ("before-caret-above-left", NSPoint(x: caret.minX - margin - width, y: caret.maxY + margin))
+        ]
+
+        if let fitted = candidates.first(where: { origin($0.origin, fitsIn: visible, width: width, height: height) }) {
+            ClipRewindDiagnostics.log("panel.position source=caret placement=\(fitted.name) x=\(Int(fitted.origin.x)) y=\(Int(fitted.origin.y))")
+            return fitted.origin
+        }
+
+        let protectedCaret = caret.insetBy(dx: -margin, dy: -margin)
+        let clampedCandidates = candidates.map { candidate in
+            (name: candidate.name, origin: clamp(candidate.origin, to: visible, width: width, height: height))
+        }
+        let safest = clampedCandidates.min { lhs, rhs in
+            overlapArea(at: lhs.origin, with: protectedCaret, width: width, height: height)
+                < overlapArea(at: rhs.origin, with: protectedCaret, width: width, height: height)
+        } ?? (name: "clamped", origin: clamp(candidates[0].origin, to: visible, width: width, height: height))
+        ClipRewindDiagnostics.log("panel.position source=caret placement=\(safest.name)-clamped x=\(Int(safest.origin.x)) y=\(Int(safest.origin.y))")
+        return safest.origin
     }
 
     private func overlapArea(at origin: NSPoint, with rect: CGRect, width: CGFloat, height: CGFloat) -> CGFloat {
@@ -249,8 +273,9 @@ final class HistoryPanelController: NSObject {
     private func caretBounds(for application: NSRunningApplication?) -> CGRect? {
         guard AXIsProcessTrusted() else { return nil }
 
-        // The global search UI (Spotlight) can own the focused field even though
-        // NSWorkspace still reports the last regular application as frontmost.
+        // Prefer the remembered app's focused element. System-wide focus stays
+        // first only for Spotlight, which can own the field while NSWorkspace
+        // still reports the last regular app as frontmost.
         var candidates: [(element: AXUIElement, pid: pid_t, bundle: String, source: String)] = []
         let systemWideElement = AXUIElementCreateSystemWide()
         var systemFocusedValue: CFTypeRef?
@@ -259,17 +284,24 @@ final class HistoryPanelController: NSObject {
             kAXFocusedUIElementAttribute as CFString,
             &systemFocusedValue
         )
+        var systemCandidate: (element: AXUIElement, pid: pid_t, bundle: String, source: String)?
         if systemFocusResult == .success, let systemFocusedValue {
             let element = systemFocusedValue as! AXUIElement
             var pid: pid_t = 0
             if AXUIElementGetPid(element, &pid) == .success {
                 let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "pid-\(pid)"
-                candidates.append((element, pid, bundle, "system-wide"))
+                systemCandidate = (element, pid, bundle, "system-wide")
+                if bundle.localizedCaseInsensitiveContains("spotlight") {
+                    candidates.append((element, pid, bundle, "system-wide"))
+                }
             }
         }
 
         if let application {
             let appElement = AXUIElementCreateApplication(application.processIdentifier)
+            // Chromium/Electron expose editable web content more reliably after
+            // enhanced accessibility is enabled before querying focus.
+            _ = AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
             var focusedValue: CFTypeRef?
             let result = AXUIElementCopyAttributeValue(
                 appElement,
@@ -281,6 +313,11 @@ final class HistoryPanelController: NSObject {
             } else {
                 ClipRewindDiagnostics.log("panel.anchor focused_element_unavailable app=\(application.bundleIdentifier ?? "unknown") axError=\(result.rawValue) systemError=\(systemFocusResult.rawValue)")
             }
+        }
+
+        if let systemCandidate,
+           !systemCandidate.bundle.localizedCaseInsensitiveContains("spotlight") {
+            candidates.append(systemCandidate)
         }
 
         for candidate in candidates {

@@ -197,6 +197,7 @@ struct ClipboardPreferencesView: View {
     @State private var shortcutChoice: ShortcutChoice
     @ObservedObject private var launchAtLoginManager = LaunchAtLoginManager.shared
     @AppStorage("ClipRewind2.LaunchAtLogin") private var launchAtLogin = true
+    @AppStorage("ClipRewind2.TrackFiles") private var trackCopiedFiles = false
     @State private var maxItemsDraft = ""
     @State private var confirmingClearUnpinned = false
     @FocusState private var maxItemsFieldFocused: Bool
@@ -299,6 +300,13 @@ struct ClipboardPreferencesView: View {
                         .font(.system(size: 10))
                         .onHover(perform: onInteractiveHover)
                 }
+                Toggle("Track copied files and folders", isOn: $trackCopiedFiles)
+                    .toggleStyle(.switch)
+                    .onHover(perform: onInteractiveHover)
+                Text("When enabled, Finder file copies appear in history. Text and images are always tracked.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
@@ -400,6 +408,7 @@ struct ClipboardPreferencesView: View {
                 Button("Restore Defaults") {
                     manager.setBinding(.defaultBinding)
                     store.setMaxItems(25)
+                    trackCopiedFiles = false
                     autoCloseSeconds = 0
                     fadeOutSeconds = 2
                     closeOnPaste = true
@@ -433,7 +442,7 @@ struct ClipboardPreferencesView: View {
             Button("Clear Unpinned History", role: .destructive) { store.clearUnpinned() }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("This permanently removes all unpinned text and images. Pinned items will remain.")
+            Text("This permanently removes all unpinned items. Pinned items will remain.")
         }
     }
 
