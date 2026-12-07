@@ -141,7 +141,16 @@ final class ClipboardMonitor {
         case .text:
             if let text = entry.text { restored = pasteboard.setString(text, forType: .string) }
         case .image:
-            if let data = store.imageData(for: entry), let image = NSImage(data: data) { restored = pasteboard.writeObjects([image]) }
+            if let data = store.imageData(for: entry), NSImage(data: data) != nil {
+                let imageItem = NSPasteboardItem()
+                imageItem.setData(data, forType: .tiff)
+                if let bitmap = NSBitmapImageRep(data: data),
+                   let pngData = bitmap.representation(using: .png, properties: [:]) {
+                    imageItem.setData(pngData, forType: .png)
+                }
+                restored = pasteboard.writeObjects([imageItem])
+                ClipRewindDiagnostics.log("clipboard.restore image_representations tiff=true png=\(imageItem.data(forType: .png) != nil)")
+            }
         case .files:
             restored = pasteboard.writeObjects(fileURLs as [NSURL])
         }
