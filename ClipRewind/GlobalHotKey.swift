@@ -8,7 +8,7 @@ struct ShortcutBinding: Equatable {
     var keyCode: UInt16
     var modifiers: NSEvent.ModifierFlags
 
-    static let defaultBinding = ShortcutBinding(keyCode: UInt16(kVK_ANSI_R), modifiers: [.control])
+    static let defaultBinding = ShortcutBinding(keyCode: UInt16(kVK_ANSI_V), modifiers: [.control])
     static let previousDefaultBinding = ShortcutBinding(keyCode: UInt16(kVK_ANSI_V), modifiers: [.option, .command])
 
     var displayName: String {
@@ -40,7 +40,7 @@ struct ShortcutBinding: Equatable {
 }
 
 private enum ShortcutChoice: String, Hashable {
-    case controlR
+    case controlV
     case optionCommandV
     case custom
 }
@@ -213,7 +213,7 @@ struct ClipboardPreferencesView: View {
         self.onIdleSettingsChange = onIdleSettingsChange
         let currentBinding = manager.binding
         if currentBinding == .defaultBinding {
-            _shortcutChoice = State(initialValue: .controlR)
+            _shortcutChoice = State(initialValue: .controlV)
         } else if currentBinding == .previousDefaultBinding {
             _shortcutChoice = State(initialValue: .optionCommandV)
         } else {
@@ -246,7 +246,7 @@ struct ClipboardPreferencesView: View {
                     .frame(width: 190, alignment: .leading)
                     Spacer(minLength: 0)
                     Picker("Open shortcut", selection: $shortcutChoice) {
-                        Text("⌃R").tag(ShortcutChoice.controlR)
+                        Text("⌃V").tag(ShortcutChoice.controlV)
                         Text("⌥⌘V").tag(ShortcutChoice.optionCommandV)
                         Text("Custom").tag(ShortcutChoice.custom)
                     }
@@ -462,7 +462,7 @@ struct ClipboardPreferencesView: View {
         }
         .onChange(of: manager.binding) { _, binding in
             if binding == .defaultBinding {
-                shortcutChoice = .controlR
+                shortcutChoice = .controlV
             } else if binding == .previousDefaultBinding {
                 shortcutChoice = .optionCommandV
             } else {
@@ -489,7 +489,7 @@ struct ClipboardPreferencesView: View {
 
     private func selectShortcut(_ choice: ShortcutChoice) {
         switch choice {
-        case .controlR:
+        case .controlV:
             manager.setBinding(.defaultBinding)
         case .optionCommandV:
             manager.setBinding(.previousDefaultBinding)
