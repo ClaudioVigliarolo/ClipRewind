@@ -32,7 +32,7 @@ final class HistoryStore: ObservableObject {
         let savedLimit = (defaults.object(forKey: "ClipRewind2.MaxItems") as? Int)
             ?? (defaults.object(forKey: "ClipRewind2.MaxUnpinnedItems") as? Int)
             ?? 25
-        maxItems = min(max(savedLimit, 1), 100) 
+        maxItems = min(max(savedLimit, 1), 100)
         directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ClipRewind2", isDirectory: true)
         indexURL = directory.appendingPathComponent("history.json")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

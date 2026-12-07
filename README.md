@@ -21,4 +21,4 @@ History continues to use `~/Library/Application Support/ClipRewind2/` so existin
 
 ## Use
 
-Copy text or an image in any app, open the panel, move through the mixed list with **↑/↓**, and press **Return** or click an item to paste it. You can also drag a text or image card into another app; dropping outside the panel keeps the history open. Dragging vertically within the panel still reorders items. Press **Escape** to dismiss. Each card has pin/unpin and delete actions; Settings can clear unpinned entries after confirmation.
+Copy text or an image in any app, open the panel, move through the mixed list with **↑/↓**, and press **Return** or click an item to paste it. Press **Escape** to dismiss. Each card has pin/unpin and delete actions; the header can clear all unpinned entries.
