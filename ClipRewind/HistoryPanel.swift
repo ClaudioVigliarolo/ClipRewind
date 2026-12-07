@@ -669,7 +669,21 @@ private struct EntryCard: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(cardTitle)
                         .font(.system(size: 12, weight: .medium)).lineLimit(2).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
-                    Text(cardSubtitle).font(.system(size: 10, weight: .regular, design: .rounded)).foregroundStyle(.tertiary)
+                if let path = cardPath {
+                    HStack(spacing: 5) {
+                        Text(path)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .help(path)
+                        Text(cardTime)
+                            .fixedSize()
+                    }
+                    .font(.system(size: 10, weight: .regular, design: .rounded))
+                    .foregroundStyle(.tertiary)
+                } else {
+                    Text(cardTime).font(.system(size: 10, weight: .regular, design: .rounded)).foregroundStyle(.tertiary)
+                }
                 }
                 Spacer(minLength: 0)
             }
@@ -787,10 +801,11 @@ private struct EntryCard: View {
         }
     }
 
-    private var cardSubtitle: String {
-        let date = entry.createdAt.formatted(date: .omitted, time: .shortened)
-        guard entry.kind == .files, let count = entry.files?.count, count > 1 else { return date }
-        return "\(count) files · \(date)"
+    private var cardPath: String? {
+        guard entry.kind == .files, let file = entry.files?.first else { return nil }
+        return file.resolvedURL?.path ?? file.originalPath
     }
+
+    private var cardTime: String { entry.createdAt.formatted(date: .omitted, time: .shortened) }
 }
 
