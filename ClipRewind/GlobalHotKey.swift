@@ -7,7 +7,8 @@ struct ShortcutBinding: Equatable {
     var keyCode: UInt16
     var modifiers: NSEvent.ModifierFlags
 
-    static let defaultBinding = ShortcutBinding(keyCode: UInt16(kVK_ANSI_V), modifiers: [.option, .command])
+    static let defaultBinding = ShortcutBinding(keyCode: UInt16(kVK_ANSI_R), modifiers: [.control])
+    static let previousDefaultBinding = ShortcutBinding(keyCode: UInt16(kVK_ANSI_V), modifiers: [.option, .command])
 
     var displayName: String {
         var result = ""
@@ -35,6 +36,12 @@ struct ShortcutBinding: Equatable {
         ]
         return names[keyCode] ?? "Key \(keyCode)"
     }
+}
+
+private enum ShortcutChoice: String, Hashable {
+    case controlR
+    case optionCommandV
+    case custom
 }
 
 @MainActor
@@ -124,6 +131,7 @@ struct ClipboardPreferencesView: View {
     @ObservedObject var store: HistoryStore
     let onInteractiveHover: (Bool) -> Void
     @State private var recording = false
+    @State private var shortcutChoice: ShortcutChoice
     @State private var maxItemsDraft = ""
     @State private var confirmingClearUnpinned = false
     @FocusState private var maxItemsFieldFocused: Bool
@@ -137,6 +145,14 @@ struct ClipboardPreferencesView: View {
         self.store = store
         self.onInteractiveHover = onInteractiveHover
         self.onIdleSettingsChange = onIdleSettingsChange
+        let currentBinding = manager.binding
+        if currentBinding == .defaultBinding {
+            _shortcutChoice = State(initialValue: .controlR)
+        } else if currentBinding == .previousDefaultBinding {
+            _shortcutChoice = State(initialValue: .optionCommandV)
+        } else {
+            _shortcutChoice = State(initialValue: .custom)
+        }
     }
 
     private var maxItemsBinding: Binding<Int> {
@@ -156,21 +172,38 @@ struct ClipboardPreferencesView: View {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Open shortcut").font(.system(size: 13, weight: .medium))
-                        Text("Click the key box and press a combination.")
-                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                        Text("Choose a preset or use a custom shortcut.")
+                            .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor))
-                        RoundedRectangle(cornerRadius: 8).strokeBorder(recording ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
-                        Text(recording ? "Press keys…" : manager.binding.displayName)
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                            .lineLimit(1).minimumScaleFactor(0.8)
-                        ShortcutRecorder(binding: manager.binding, recording: $recording) { manager.setBinding($0) }
+                    Picker("Open shortcut", selection: $shortcutChoice) {
+                        Text("⌃R").tag(ShortcutChoice.controlR)
+                        Text("⌥⌘V").tag(ShortcutChoice.optionCommandV)
+                        Text("Custom").tag(ShortcutChoice.custom)
                     }
-                    .frame(width: 112, height: 36)
-                    .help("Click, then press a key combination. Press Escape to cancel.")
+                    .pickerStyle(.segmented)
+                    .frame(width: 174)
                     .onHover(perform: onInteractiveHover)
+                    .onChange(of: shortcutChoice) { _, choice in selectShortcut(choice) }
+                }
+                if shortcutChoice == .custom {
+                    HStack {
+                        Text("Custom shortcut").font(.system(size: 12, weight: .medium))
+                        Spacer(minLength: 4)
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor))
+                            RoundedRectangle(cornerRadius: 8).strokeBorder(recording ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
+                            Text(recording ? "Press keys…" : manager.binding.displayName)
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .padding(.horizontal, 10)
+                            ShortcutRecorder(binding: manager.binding, recording: $recording) { manager.setBinding($0) }
+                        }
+                        .frame(width: 132, height: 36)
+                        .help("Click, then press a combination. Press Escape to cancel.")
+                        .onHover(perform: onInteractiveHover)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Text(manager.statusMessage)
                     .font(.system(size: 10))
@@ -289,6 +322,15 @@ struct ClipboardPreferencesView: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { maxItemsDraft = String(store.maxItems) }
+        .onChange(of: manager.binding) { _, binding in
+            if binding == .defaultBinding {
+                shortcutChoice = .controlR
+            } else if binding == .previousDefaultBinding {
+                shortcutChoice = .optionCommandV
+            } else {
+                shortcutChoice = .custom
+            }
+        }
         .confirmationDialog("Clear unpinned clipboard history?", isPresented: $confirmingClearUnpinned, titleVisibility: .visible) {
             Button("Clear Unpinned History", role: .destructive) { store.clearUnpinned() }
             Button("Cancel", role: .cancel) { }
@@ -305,6 +347,17 @@ struct ClipboardPreferencesView: View {
         let clampedValue = min(max(enteredValue, 1), 100)
         store.setMaxItems(clampedValue)
         maxItemsDraft = String(clampedValue)
+    }
+
+    private func selectShortcut(_ choice: ShortcutChoice) {
+        switch choice {
+        case .controlR:
+            manager.setBinding(.defaultBinding)
+        case .optionCommandV:
+            manager.setBinding(.previousDefaultBinding)
+        case .custom:
+            break
+        }
     }
 }
 

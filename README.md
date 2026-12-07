@@ -13,7 +13,7 @@ ClipRewind is a native macOS menu bar clipboard history for Apple Silicon. It ke
 1. Open `ClipRewind.xcodeproj` in Xcode.
 2. Select the **ClipRewind** scheme and your Mac as the run destination.
 3. Choose **Product → Run**.
-4. Open history with **⌥⌘V** or the menu bar item. If the shortcut is already taken by another app, use the menu bar fallback.
+4. Open history with **⌃R** by default, **⌥⌘V** as the alternate preset, or a custom shortcut. If the shortcut is already taken by another app, use the menu bar fallback.
 5. For automatic paste, enable **ClipRewind** in **System Settings → Privacy & Security → Accessibility**. Without permission, selecting an item restores it to the clipboard so you can paste manually with **⌘V**.
 
 History continues to use `~/Library/Application Support/ClipRewind2/` so existing entries are preserved after renaming. The latest 25 unpinned entries are kept; pinned entries remain until unpinned or deleted. Images retain their full payload for paste and use a smaller thumbnail in the panel. Image entries, including screenshots, can be pinned like text entries. Images copied to the clipboard are captured automatically; screenshot image files saved by macOS are imported from the configured Screenshot save location while ClipRewind is running. Existing files in that folder are not imported. Clipboard content is not logged. Finder file copies, emoji, GIFs, and symbols are outside this first version.
