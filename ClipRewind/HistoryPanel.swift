@@ -750,6 +750,28 @@ private struct FloatingClipboardTooltip: View {
     }
 }
 
+private final class ClipboardDragSourceView: NSView, NSDraggingSource {
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+
+    func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+}
+
+private struct DragSourceViewCapture: NSViewRepresentable {
+    let onCreate: (ClipboardDragSourceView) -> Void
+
+    func makeNSView(context: Context) -> ClipboardDragSourceView {
+        let view = ClipboardDragSourceView()
+        DispatchQueue.main.async { onCreate(view) }
+        return view
+    }
+
+    func updateNSView(_ nsView: ClipboardDragSourceView, context: Context) {}
+}
+
 private struct EntryCard: View {
     let entry: ClipboardEntry
     let selected: Bool
@@ -760,6 +782,8 @@ private struct EntryCard: View {
     @State private var actionsExpanded = false
     @State private var dragStartIndex: Int?
     @State private var dragOffset: CGFloat = 0
+    @State private var isExternalDrag = false
+    @State private var dragSourceView: ClipboardDragSourceView?
     @State private var isCardHovered = false
     @State private var isTooltipHovered = false
     @State private var isTooltipVisible = false
@@ -776,6 +800,10 @@ private struct EntryCard: View {
                         .onAppear { tooltipAnchorFrame = geometry.frame(in: .global) }
                         .onChange(of: geometry.frame(in: .global)) { _, frame in tooltipAnchorFrame = frame }
                 }
+            }
+            .background {
+                DragSourceViewCapture { dragSourceView = $0 }
+                    .allowsHitTesting(false)
             }
         .onChange(of: isTooltipVisible) { _, visible in
             if visible { presentTooltip() }
@@ -838,17 +866,30 @@ private struct EntryCard: View {
                     guard !actionsExpanded else { return }
                     if dragStartIndex == nil {
                         dragStartIndex = store.entries.filter { $0.pinned == entry.pinned }.firstIndex(where: { $0.id == entry.id })
+                        isExternalDrag = false
                         tooltipTask?.cancel()
                         isTooltipVisible = false
                     }
-                    dragOffset = value.translation.height
+
+                    if !isExternalDrag,
+                       let event = NSApp.currentEvent,
+                       event.type == .leftMouseDragged,
+                       beginExternalDrag(with: event) {
+                        isExternalDrag = true
+                        dragOffset = 0
+                        return
+                    }
+                    if !isExternalDrag { dragOffset = value.translation.height }
                 }
                 .onEnded { value in
                     withAnimation(.snappy(duration: 0.2)) {
-                        ClipRewindDiagnostics.log("ui.item_drag_end entry=\(entry.id.uuidString) deltaY=\(Int(value.translation.height))")
-                        reorder(from: dragStartIndex, by: value.translation.height)
+                        ClipRewindDiagnostics.log("ui.item_drag_end entry=\(entry.id.uuidString) deltaY=\(Int(value.translation.height)) external=\(isExternalDrag)")
+                        if !isExternalDrag {
+                            reorder(from: dragStartIndex, by: value.translation.height)
+                        }
                         dragOffset = 0
                         dragStartIndex = nil
+                        isExternalDrag = false
                     }
                     if isCardHovered { cardHoverChanged(true) }
                 }
@@ -909,6 +950,45 @@ private struct EntryCard: View {
             let neighbor = currentGroup[index + (movingDown ? 1 : -1)]
             store.moveEntry(entry.id, to: neighbor.id, after: movingDown)
         }
+    }
+
+    private func beginExternalDrag(with event: NSEvent) -> Bool {
+        guard let sourceView = dragSourceView,
+              let window = sourceView.window,
+              !window.frame.contains(NSEvent.mouseLocation) else { return false }
+
+        let writers: [NSPasteboardWriting]
+        let dragImage: NSImage
+        switch entry.kind {
+        case .text:
+            guard let text = entry.text else { return false }
+            writers = [text as NSString]
+            dragImage = NSImage(systemSymbolName: "doc.text", accessibilityDescription: "Text") ?? NSImage(size: NSSize(width: 32, height: 32))
+        case .image:
+            guard let data = store.imageData(for: entry), let image = NSImage(data: data) else { return false }
+            writers = [image]
+            dragImage = image
+        case .files:
+            let urls = store.fileURLs(for: entry)
+            guard !urls.isEmpty else { return false }
+            writers = urls.map { $0 as NSURL }
+            dragImage = store.fileIcon(for: entry, at: 0) ?? NSImage(systemSymbolName: "doc", accessibilityDescription: "File") ?? NSImage(size: NSSize(width: 32, height: 32))
+        }
+
+        let localPoint = sourceView.convert(event.locationInWindow, from: nil)
+        let draggingItems = writers.enumerated().map { index, writer in
+            let item = NSDraggingItem(pasteboardWriter: writer)
+            let offset = CGFloat(index) * 4
+            item.setDraggingFrame(
+                NSRect(x: localPoint.x - 20 + offset, y: localPoint.y - 20 - offset, width: 40, height: 40),
+                contents: dragImage
+            )
+            return item
+        }
+        guard !draggingItems.isEmpty else { return false }
+        let session = sourceView.beginDraggingSession(with: draggingItems, event: event, source: sourceView)
+        session.animatesToStartingPositionsOnCancelOrFail = true
+        return true
     }
 
     private func actionButton(_ symbol: String, help: String, destructive: Bool = false, foreground: Color? = nil, action: @escaping () -> Void) -> some View {
