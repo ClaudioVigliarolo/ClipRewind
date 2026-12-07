@@ -416,6 +416,37 @@ struct ClipboardPreferencesView: View {
                 }
                 .controlSize(.small)
             }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 7) {
+                Text("SUPPORT")
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Support ClipRewind")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("Enjoying the app? Buy me a coffee to support development.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Button {
+                        if let url = URL(string: "https://buymeacoffee.com/claudiovigliarolo") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    } label: {
+                        Label("Buy me a coffee", systemImage: "cup.and.saucer.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .fixedSize()
+                    .onHover(perform: onInteractiveHover)
+                }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)

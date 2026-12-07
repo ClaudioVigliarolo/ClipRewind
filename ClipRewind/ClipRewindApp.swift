@@ -38,7 +38,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Clipboard History", action: #selector(openHistory), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "")
-        menu.addItem(withTitle: "Open Diagnostic Log", action: #selector(openDiagnosticLog), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit ClipRewind", action: #selector(quit), keyEquivalent: "q")
         menu.items.forEach { $0.target = self }
@@ -51,7 +50,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openHistory() { panelController.show() }
     @objc private func openSettings() { panelController.showSettings() }
-    @objc private func openDiagnosticLog() { NSWorkspace.shared.open(ClipRewindDiagnostics.logURL) }
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
