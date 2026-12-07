@@ -619,13 +619,15 @@ private struct EntryCard: View {
             HStack(spacing: 10) {
                 if entry.kind == .image, let url = store.thumbnailURL(for: entry), let image = NSImage(contentsOf: url) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill).frame(width: 58, height: 52).clipShape(RoundedRectangle(cornerRadius: 9))
+                } else if entry.kind == .files, let icon = store.fileIcon(for: entry, at: 0) {
+                    Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit).frame(width: 38, height: 38).clipShape(RoundedRectangle(cornerRadius: 8))
                 } else {
-                    Image(systemName: "text.alignleft").font(.system(size: 15, weight: .medium)).foregroundStyle(.indigo).frame(width: 38, height: 38).background(.indigo.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                    Image(systemName: entry.kind == .files ? "doc" : "text.alignleft").font(.system(size: 15, weight: .medium)).foregroundStyle(.indigo).frame(width: 38, height: 38).background(.indigo.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(entry.kind == .image ? "Image" : (entry.text ?? "").replacingOccurrences(of: "\n", with: " "))
+                    Text(cardTitle)
                         .font(.system(size: 12, weight: .medium)).lineLimit(2).foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
-                    Text(entry.createdAt.formatted(date: .omitted, time: .shortened)).font(.system(size: 10, weight: .regular, design: .rounded)).foregroundStyle(.tertiary)
+                    Text(cardSubtitle).font(.system(size: 10, weight: .regular, design: .rounded)).foregroundStyle(.tertiary)
                 }
                 Spacer(minLength: 0)
             }
@@ -730,6 +732,23 @@ private struct EntryCard: View {
         }
         .buttonStyle(.plain)
         .help(help)
+    }
+
+    private var cardTitle: String {
+        switch entry.kind {
+        case .text: return (entry.text ?? "").replacingOccurrences(of: "\n", with: " ")
+        case .image: return "Image"
+        case .files:
+            let names = entry.files ?? []
+            guard let first = names.first?.displayName else { return "File" }
+            return names.count > 1 ? "\(first) + \(names.count - 1) more" : first
+        }
+    }
+
+    private var cardSubtitle: String {
+        let date = entry.createdAt.formatted(date: .omitted, time: .shortened)
+        guard entry.kind == .files, let count = entry.files?.count, count > 1 else { return date }
+        return "\(count) files · \(date)"
     }
 }
 

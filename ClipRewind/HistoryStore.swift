@@ -5,7 +5,19 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-enum ClipboardPayload: String, Codable { case text, image }
+enum ClipboardPayload: String, Codable { case text, image, files }
+
+struct ClipboardFileReference: Codable, Equatable {
+    var bookmarkData: Data
+    var originalPath: String
+
+    var resolvedURL: URL? {
+        var stale = false
+        return try? URL(resolvingBookmarkData: bookmarkData, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+    }
+
+    var displayName: String { resolvedURL?.lastPathComponent ?? URL(fileURLWithPath: originalPath).lastPathComponent }
+}
 
 struct ClipboardEntry: Identifiable, Codable, Equatable {
     var id: UUID
@@ -14,6 +26,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     var text: String?
     var imageFilename: String?
     var thumbnailFilename: String?
+    var files: [ClipboardFileReference]?
     var contentHash: String?
     var pinned: Bool
 }
@@ -39,7 +52,13 @@ final class HistoryStore: ObservableObject {
     }
     func load() {
         guard let data = try? Data(contentsOf: indexURL), let decoded = try? decoder.decode([ClipboardEntry].self, from: data) else { return }
-        let validEntries = decoded.filter { entry in entry.kind == .text || imageURL(for: entry).map { FileManager.default.fileExists(atPath: $0.path) } == true }
+        let validEntries = decoded.filter { entry in
+            switch entry.kind {
+            case .text: return true
+            case .image: return imageURL(for: entry).map { FileManager.default.fileExists(atPath: $0.path) } == true
+            case .files: return !(entry.files ?? []).isEmpty
+            }
+        }
         entries = validEntries.filter(\.pinned) + validEntries.filter { !$0.pinned }
         prune()
         save()
@@ -48,7 +67,7 @@ final class HistoryStore: ObservableObject {
     func addText(_ text: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let hash = digest(Data(text.utf8))
-        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .text, text: text, imageFilename: nil, thumbnailFilename: nil, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
+        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .text, text: text, imageFilename: nil, thumbnailFilename: nil, files: nil, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
         prune(); save()
     }
 
@@ -67,8 +86,31 @@ final class HistoryStore: ObservableObject {
                 CGImageDestinationFinalize(destination)
             }
         } catch { return }
-        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .image, text: nil, imageFilename: name, thumbnailFilename: thumbnailName, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
+        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .image, text: nil, imageFilename: name, thumbnailFilename: thumbnailName, files: nil, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
         prune(); save()
+    }
+
+    func addFiles(_ urls: [URL]) {
+        let files = urls.compactMap { url -> ClipboardFileReference? in
+            guard url.isFileURL, let data = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) else { return nil }
+            return ClipboardFileReference(bookmarkData: data, originalPath: url.path)
+        }
+        guard !files.isEmpty else { return }
+        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .files, text: nil, imageFilename: nil, thumbnailFilename: nil, files: files, contentHash: nil, pinned: false), at: unpinnedInsertionIndex)
+        prune(); save()
+    }
+
+    func fileURLs(for entry: ClipboardEntry) -> [URL] {
+        (entry.files ?? []).compactMap { file in
+            if let resolved = file.resolvedURL { return resolved }
+            let original = URL(fileURLWithPath: file.originalPath)
+            return FileManager.default.fileExists(atPath: original.path) ? original : nil
+        }
+    }
+
+    func fileIcon(for entry: ClipboardEntry, at index: Int) -> NSImage? {
+        guard let file = entry.files?.dropFirst(index).first else { return nil }
+        return NSWorkspace.shared.icon(forFile: file.resolvedURL?.path ?? file.originalPath)
     }
 
     func imageURL(for entry: ClipboardEntry) -> URL? { entry.imageFilename.map { directory.appendingPathComponent($0) } }

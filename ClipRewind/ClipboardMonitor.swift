@@ -98,8 +98,16 @@ final class ClipboardMonitor {
             return
         }
 
-        // Prefer a real image representation over any text/URL fallback on the same copy.
-        if let data = pasteboard.data(forType: .tiff) {
+        // Finder file copies can also vend image representations (notably for
+        // image files). Preserve the file references before considering image
+        // representations so selecting the entry pastes the file itself.
+        let copiedFiles = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?
+            .compactMap { ($0 as? URL)?.standardizedFileURL } ?? []
+        if !copiedFiles.isEmpty {
+            store.addFiles(copiedFiles)
+        // If a non-file copy contains an image plus text/URL fallback, keep it
+        // as a single image entry.
+        } else if let data = pasteboard.data(forType: .tiff) {
             store.addImage(data)
         } else if let png = pasteboard.data(forType: NSPasteboard.PasteboardType("public.png")) {
             store.addImage(png)
@@ -119,6 +127,10 @@ final class ClipboardMonitor {
     @discardableResult
     func restore(_ entry: ClipboardEntry) -> Bool {
         let pasteboard = NSPasteboard.general
+        let fileURLs = entry.kind == .files ? store.fileURLs(for: entry) : []
+        // Resolve first; a stale file reference must not erase the user's
+        // current clipboard contents.
+        if entry.kind == .files, fileURLs.isEmpty { return false }
         pasteboard.clearContents()
         var restored = false
         switch entry.kind {
@@ -126,6 +138,8 @@ final class ClipboardMonitor {
             if let text = entry.text { restored = pasteboard.setString(text, forType: .string) }
         case .image:
             if let data = store.imageData(for: entry), let image = NSImage(data: data) { restored = pasteboard.writeObjects([image]) }
+        case .files:
+            restored = pasteboard.writeObjects(fileURLs as [NSURL])
         }
         lastChangeCount = pasteboard.changeCount
         ignoredChangeCount = lastChangeCount
