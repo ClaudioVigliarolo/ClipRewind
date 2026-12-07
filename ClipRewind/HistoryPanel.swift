@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 import ApplicationServices
 import Carbon
+import ImageIO
+import UniformTypeIdentifiers
 
 private final class HistoryPanel: NSPanel {
     var onKeyDown: ((NSEvent) -> Bool)?
@@ -63,6 +65,10 @@ final class HistoryPanelController: NSObject {
             onDismiss: { [weak self] in self?.dismiss() },
             onPanelHover: { [weak self] in self?.setPointerInsidePanel($0) },
             onActivity: { [weak self] in self?.resetIdleCloseTimer() },
+            shouldReorder: { [weak self] in
+                guard let self else { return false }
+                return self.panel.frame.contains(NSEvent.mouseLocation)
+            },
             onDragStart: { [weak self] in
                 PanelDragSnapshot(panelOrigin: self?.panel.frame.origin ?? .zero, cursorOrigin: NSEvent.mouseLocation)
             },
@@ -488,6 +494,7 @@ private struct HistoryPanelView: View {
     let onDismiss: () -> Void
     let onPanelHover: (Bool) -> Void
     let onActivity: () -> Void
+    let shouldReorder: () -> Bool
     let onDragStart: () -> PanelDragSnapshot
     let onDrag: (PanelDragSnapshot) -> Void
     @State private var pointerIsOverInteractiveContent = false
@@ -582,7 +589,7 @@ private struct HistoryPanelView: View {
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         ForEach(Array(store.entries.enumerated()), id: \.element.id) { _, entry in
-                            EntryCard(entry: entry, selected: keyboardState.selectedID == entry.id, store: store, onSelect: { keyboardState.select(entry) }, onPaste: { onPaste(entry) }, onHover: { pointerIsOverInteractiveContent = $0 })
+                            EntryCard(entry: entry, selected: keyboardState.selectedID == entry.id, store: store, onSelect: { keyboardState.select(entry) }, onPaste: { onPaste(entry) }, onHover: { pointerIsOverInteractiveContent = $0 }, shouldReorder: shouldReorder)
                                 .id(entry.id)
                                 .onChange(of: keyboardState.selectedID) { _, value in if value == entry.id { proxy.scrollTo(entry.id, anchor: .center) } }
                         }
@@ -610,6 +617,7 @@ private struct EntryCard: View {
     let onSelect: () -> Void
     let onPaste: () -> Void
     let onHover: (Bool) -> Void
+    let shouldReorder: () -> Bool
     @State private var actionsExpanded = false
     @State private var dragStartIndex: Int?
     @State private var dragOffset: CGFloat = 0
@@ -648,12 +656,16 @@ private struct EntryCard: View {
                 .onEnded { value in
                     withAnimation(.snappy(duration: 0.2)) {
                         ClipRewindDiagnostics.log("ui.item_drag_end entry=\(entry.id.uuidString) deltaY=\(Int(value.translation.height))")
-                        reorder(from: dragStartIndex, by: value.translation.height)
+                        if shouldReorder() {
+                            reorder(from: dragStartIndex, by: value.translation.height)
+                        }
                         dragOffset = 0
                         dragStartIndex = nil
                     }
                 }
             )
+            .onDrag { dragItemProvider() }
+            .help("Drag this item into another app")
 
             if actionsExpanded {
                 HStack(spacing: 4) {
@@ -717,6 +729,59 @@ private struct EntryCard: View {
             let neighbor = currentGroup[index + (movingDown ? 1 : -1)]
             store.moveEntry(entry.id, to: neighbor.id, after: movingDown)
         }
+    }
+
+    private func dragItemProvider() -> NSItemProvider {
+        let provider = NSItemProvider()
+        switch entry.kind {
+        case .text:
+            let data = Data((entry.text ?? "").utf8)
+            for type in [UTType.utf8PlainText, UTType.plainText] {
+                provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { completion in
+                    completion(data, nil)
+                    return nil
+                }
+            }
+        case .image:
+            guard let imageData = store.imageData(for: entry),
+                  let image = NSImage(data: imageData) else { return provider }
+            // NSImage supplies AppKit's standard drag representations, which
+            // many native and web-based destinations expect in addition to raw data.
+            provider.registerObject(image, visibility: .all)
+            if let pngData = pngRepresentation(from: imageData) {
+                provider.registerFileRepresentation(
+                    forTypeIdentifier: UTType.png.identifier,
+                    fileOptions: [],
+                    visibility: .all
+                ) { completion in
+                    let fileURL = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("ClipRewind-Drag-\(UUID().uuidString).png")
+                    do {
+                        try pngData.write(to: fileURL, options: .atomic)
+                        completion(fileURL, false, nil)
+                        // Keep the source around while the receiving app reads it;
+                        // the temporary directory is also cleared by macOS later.
+                        DispatchQueue.global().asyncAfter(deadline: .now() + 120) {
+                            try? FileManager.default.removeItem(at: fileURL)
+                        }
+                    } catch {
+                        completion(nil, false, error)
+                    }
+                    return nil
+                }
+            }
+        }
+        return provider
+    }
+
+    private func pngRepresentation(from data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
     }
 
     private func actionButton(_ symbol: String, help: String, destructive: Bool = false, foreground: Color? = nil, action: @escaping () -> Void) -> some View {
