@@ -645,6 +645,111 @@ private struct HistoryPanelView: View {
 
 }
 
+@MainActor
+private final class ClipboardTooltipPanelController {
+    static let shared = ClipboardTooltipPanelController()
+
+    private var panel: NSPanel?
+    private var entryID: UUID?
+
+    func show(entryID: UUID, text: String, anchor: CGRect, ownerWindow: NSWindow?, monospaced: Bool, onHover: @escaping (Bool) -> Void) {
+        guard let ownerWindow,
+              let contentView = ownerWindow.contentView,
+              let screen = ownerWindow.screen ?? NSScreen.main else { return }
+        let preferredWidth: CGFloat = 480
+        let gap: CGFloat = 8
+        let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+        let rightSpace = max(0, visible.maxX - ownerWindow.frame.maxX - gap)
+        let leftSpace = max(0, ownerWindow.frame.minX - visible.minX - gap)
+        let placeOnRight = rightSpace >= preferredWidth || (leftSpace < preferredWidth && rightSpace >= leftSpace)
+        let availableSideSpace = placeOnRight ? rightSpace : leftSpace
+        let width = min(preferredWidth, availableSideSpace)
+        guard width >= 120 else { return }
+
+        let font = monospaced
+            ? NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+            : NSFont.systemFont(ofSize: 11)
+        let measured = (text as NSString).boundingRect(
+            with: NSSize(width: width - 28, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        )
+        let preferredHeight = ceil(measured.height) + 28
+        let height = min(max(preferredHeight, 48), visible.height * 0.82)
+
+        // SwiftUI global coordinates are converted through the hosting view so
+        // the tooltip can be positioned in screen coordinates outside the main panel.
+        let anchorRect = NSRect(x: anchor.minX, y: anchor.minY, width: anchor.width, height: anchor.height)
+        let inWindow = contentView.convert(anchorRect, to: nil)
+        let screenAnchor = ownerWindow.convertToScreen(inWindow)
+        let x = placeOnRight ? ownerWindow.frame.maxX + gap : ownerWindow.frame.minX - gap - width
+        let y = min(max(screenAnchor.maxY - height, visible.minY), visible.maxY - height)
+        let frame = NSRect(x: x, y: y, width: width, height: height)
+
+        let tooltipView = FloatingClipboardTooltip(text: text, monospaced: monospaced, onHover: onHover)
+            .frame(width: width, height: height)
+        if panel == nil {
+            let tooltipPanel = NSPanel(
+                contentRect: frame,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            tooltipPanel.isFloatingPanel = true
+            tooltipPanel.level = NSWindow.Level.popUpMenu
+            tooltipPanel.collectionBehavior = [
+                NSWindow.CollectionBehavior.canJoinAllSpaces,
+                NSWindow.CollectionBehavior.fullScreenAuxiliary
+            ]
+            tooltipPanel.isOpaque = false
+            tooltipPanel.backgroundColor = NSColor.clear
+            tooltipPanel.hasShadow = true
+            tooltipPanel.hidesOnDeactivate = false
+            tooltipPanel.contentView = NSHostingView(rootView: tooltipView)
+            panel = tooltipPanel
+        } else {
+            panel?.contentView = NSHostingView(rootView: tooltipView)
+        }
+        self.entryID = entryID
+        panel?.setFrame(frame, display: true)
+        panel?.orderFrontRegardless()
+    }
+
+    func hide(entryID: UUID) {
+        guard self.entryID == entryID else { return }
+        panel?.orderOut(nil)
+        self.entryID = nil
+    }
+}
+
+private struct FloatingClipboardTooltip: View {
+    let text: String
+    let monospaced: Bool
+    let onHover: (Bool) -> Void
+
+    var body: some View {
+        ScrollView(.vertical) {
+            Text(text)
+                .font(.system(size: 11, design: monospaced ? .monospaced : .default))
+                .foregroundStyle(Color(red: 0.12, green: 0.14, blue: 0.21))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+        }
+        .background {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(red: 0.95, green: 0.96, blue: 1.0))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color(red: 0.35, green: 0.40, blue: 0.58), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .onHover(perform: onHover)
+    }
+}
+
 private struct EntryCard: View {
     let entry: ClipboardEntry
     let selected: Bool
@@ -655,8 +760,42 @@ private struct EntryCard: View {
     @State private var actionsExpanded = false
     @State private var dragStartIndex: Int?
     @State private var dragOffset: CGFloat = 0
+    @State private var isCardHovered = false
+    @State private var isTooltipHovered = false
+    @State private var isTooltipVisible = false
+    @State private var tooltipTask: Task<Void, Never>?
+    @State private var tooltipAnchorFrame: CGRect = .zero
+
+    private static let wordExpression = try! NSRegularExpression(pattern: "\\S+")
 
     var body: some View {
+        cardRow
+            .background {
+                GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { tooltipAnchorFrame = geometry.frame(in: .global) }
+                        .onChange(of: geometry.frame(in: .global)) { _, frame in tooltipAnchorFrame = frame }
+                }
+            }
+        .onChange(of: isTooltipVisible) { _, visible in
+            if visible { presentTooltip() }
+            else { ClipboardTooltipPanelController.shared.hide(entryID: entry.id) }
+        }
+        .onChange(of: tooltipAnchorFrame) { _, _ in
+            if isTooltipVisible { presentTooltip() }
+        }
+        .onDisappear { ClipboardTooltipPanelController.shared.hide(entryID: entry.id) }
+        .onHover { isHovering in
+            onHover(isHovering)
+            cardHoverChanged(isHovering)
+            if !isHovering {
+                withAnimation(.snappy(duration: 0.18)) { actionsExpanded = false }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var cardRow: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
                 if entry.kind == .image, let url = store.thumbnailURL(for: entry), let image = NSImage(contentsOf: url) {
@@ -675,7 +814,6 @@ private struct EntryCard: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .help(path)
                         Text(cardTime)
                             .fixedSize()
                     }
@@ -700,6 +838,8 @@ private struct EntryCard: View {
                     guard !actionsExpanded else { return }
                     if dragStartIndex == nil {
                         dragStartIndex = store.entries.filter { $0.pinned == entry.pinned }.firstIndex(where: { $0.id == entry.id })
+                        tooltipTask?.cancel()
+                        isTooltipVisible = false
                     }
                     dragOffset = value.translation.height
                 }
@@ -710,6 +850,7 @@ private struct EntryCard: View {
                         dragOffset = 0
                         dragStartIndex = nil
                     }
+                    if isCardHovered { cardHoverChanged(true) }
                 }
             )
 
@@ -752,13 +893,6 @@ private struct EntryCard: View {
                 }
                 .shadow(color: .black.opacity(dragStartIndex != nil ? 0.18 : 0), radius: 8, y: 3)
         }
-        .onHover { isHovering in
-            onHover(isHovering)
-            if !isHovering {
-                withAnimation(.snappy(duration: 0.18)) { actionsExpanded = false }
-            }
-        }
-        .accessibilityElement(children: .contain)
     }
 
     private func reorder(from startIndex: Int?, by translation: CGFloat) {
@@ -807,5 +941,64 @@ private struct EntryCard: View {
     }
 
     private var cardTime: String { entry.createdAt.formatted(date: .omitted, time: .shortened) }
+
+    private func presentTooltip() {
+        guard let tooltipText else { return }
+        ClipboardTooltipPanelController.shared.show(
+            entryID: entry.id,
+            text: tooltipText,
+            anchor: tooltipAnchorFrame,
+            ownerWindow: NSApp.keyWindow,
+            monospaced: entry.kind == .text,
+            onHover: tooltipHoverChanged
+        )
+    }
+
+    private var tooltipText: String? {
+        if entry.kind == .files { return cardPath }
+        guard entry.kind == .text, let text = entry.text else { return nil }
+        let nsText = text as NSString
+        let matches = Self.wordExpression.matches(in: text, range: NSRange(location: 0, length: nsText.length))
+        guard matches.count > 1_000, let lastVisibleWord = matches.dropFirst(999).first else { return text }
+        return nsText.substring(to: NSMaxRange(lastVisibleWord.range)) + "\n… (first 1,000 words)"
+    }
+
+    private func cardHoverChanged(_ hovering: Bool) {
+        isCardHovered = hovering
+        tooltipTask?.cancel()
+        guard dragStartIndex == nil else {
+            isTooltipVisible = false
+            return
+        }
+        guard tooltipText != nil else { return }
+        if hovering {
+            tooltipTask = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled, isCardHovered else { return }
+                withAnimation(.easeOut(duration: 0.12)) { isTooltipVisible = true }
+            }
+        } else {
+            scheduleTooltipHide()
+        }
+    }
+
+    private func tooltipHoverChanged(_ hovering: Bool) {
+        isTooltipHovered = hovering
+        tooltipTask?.cancel()
+        if hovering, dragStartIndex == nil {
+            withAnimation(.easeOut(duration: 0.12)) { isTooltipVisible = true }
+            return
+        }
+        if !hovering, !isCardHovered { scheduleTooltipHide() }
+    }
+
+    private func scheduleTooltipHide() {
+        guard !isTooltipHovered else { return }
+        tooltipTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, !isCardHovered, !isTooltipHovered else { return }
+            withAnimation(.easeIn(duration: 0.1)) { isTooltipVisible = false }
+        }
+    }
 }
 

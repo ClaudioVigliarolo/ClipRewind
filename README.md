@@ -21,4 +21,4 @@ History continues to use `~/Library/Application Support/ClipRewind2/` so existin
 
 ## Use
 
-Copy text or an image in any app, open the panel, move through the mixed list with **↑/↓**, and press **Return** or click an item to paste it. Press **Escape** to dismiss. Each card has pin/unpin and delete actions; the header can clear all unpinned entries.
+Copy text or an image in any app, open the panel, move through the mixed list with **↑/↓**, and press **Return** or click an item to paste it. Hover over text or file entries for three seconds to preview up to 500 words or the full path. Press **Escape** to dismiss. Each card has pin/unpin and delete actions; the header can clear all unpinned entries.
