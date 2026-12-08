@@ -4,22 +4,14 @@ import SwiftUI
 
 private struct ClipRewindIconArtwork: View {
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.31, green: 0.27, blue: 0.90),
-                    Color(red: 0.00, green: 0.72, blue: 0.82)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+        Image(systemName: "clock.arrow.circlepath")
+            .font(.system(size: 512, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 1024, height: 1024)
+            .background(
+                LinearGradient(colors: [.indigo, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: 330, style: .continuous)
             )
-
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: 560, weight: .regular))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.20), radius: 22, x: 0, y: -7)
-        }
-        .frame(width: 1024, height: 1024)
     }
 }
 

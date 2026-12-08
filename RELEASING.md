@@ -14,8 +14,8 @@ Keep `PRODUCT_BUNDLE_IDENTIFIER` (`com.claudio.cliprewind2`) stable after releas
 
 ## Before archiving
 
-- [ ] Choose and add a repository license if you want others to have explicit permission to reuse or modify the source. There is currently no `LICENSE` file.
-- [ ] Inspect the generated macOS app icon in Finder and in the built app before release.
+- [x] Add the MIT license in `LICENSE`.
+- [x] Add the macOS app icon and verify it is embedded in the Release app bundle.
 - [ ] Confirm the app launches and works on macOS 14 and the current macOS version on Apple Silicon. Only list versions you have actually tested.
 - [ ] Check the default shortcut, custom shortcut, manual paste without Accessibility permission, automatic paste after granting it, history persistence, pin/delete, duplicates, image/file/folder paste and drag, and Hide secrets both on and off.
 - [ ] Verify first-launch Accessibility and Login Items prompts on a clean user account.

@@ -2,7 +2,7 @@
 
 **Win+V-style clipboard history for macOS.** Copy text or an image, open ClipRewind, and paste an earlier item back where you were working.
 
-**Download for Mac:** [Apple Silicon ZIP](https://github.com/ClaudioVigliarolo/ClipRewind/releases/latest/download/ClipRewind-macos-arm64.zip) (available after the first release) · **Demo:** coming soon
+**Download for Mac:** [GitHub Releases](https://github.com/ClaudioVigliarolo/ClipRewind/releases) (the app download will appear with the first release) · **Demo:** coming soon
 
 ## Requirements
 
