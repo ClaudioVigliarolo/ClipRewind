@@ -198,6 +198,7 @@ struct ClipboardPreferencesView: View {
     @ObservedObject private var launchAtLoginManager = LaunchAtLoginManager.shared
     @AppStorage("ClipRewind2.LaunchAtLogin") private var launchAtLogin = true
     @AppStorage("ClipRewind2.TrackFiles") private var trackCopiedFiles = false
+    @AppStorage("ClipRewind2.HideSecrets") private var hideSecrets = false
     @State private var maxItemsDraft = ""
     @State private var confirmingClearUnpinned = false
     @FocusState private var maxItemsFieldFocused: Bool
@@ -307,6 +308,13 @@ struct ClipboardPreferencesView: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Toggle("Hide secrets", isOn: $hideSecrets)
+                    .toggleStyle(.switch)
+                    .onHover(perform: onInteractiveHover)
+                Text("Replace values assigned to password, token, key, secret, or credential fields on the clipboard and in new history clips. Standalone values are unchanged.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
@@ -409,6 +417,7 @@ struct ClipboardPreferencesView: View {
                     manager.setBinding(.defaultBinding)
                     store.setMaxItems(25)
                     trackCopiedFiles = false
+                    hideSecrets = false
                     autoCloseSeconds = 0
                     fadeOutSeconds = 2
                     closeOnPaste = true

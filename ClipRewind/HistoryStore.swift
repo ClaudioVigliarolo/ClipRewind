@@ -64,11 +64,61 @@ final class HistoryStore: ObservableObject {
         save()
     }
 
-    func addText(_ text: String) {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let hash = digest(Data(text.utf8))
-        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .text, text: text, imageFilename: nil, thumbnailFilename: nil, files: nil, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
+    @discardableResult
+    func addText(_ text: String) -> String {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
+        let capturedText = UserDefaults.standard.bool(forKey: "ClipRewind2.HideSecrets") ? Self.redactSecrets(in: text) : text
+        let hash = digest(Data(capturedText.utf8))
+        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .text, text: capturedText, imageFilename: nil, thumbnailFilename: nil, files: nil, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
         prune(); save()
+        return capturedText
+    }
+
+    private static let secretAssignmentExpression = try! NSRegularExpression(
+        pattern: #"(?:^|[,{(\s])(?:(?:export|let|var|const)\s+)?(["']?[A-Za-z_$][A-Za-z0-9_.$-]*["']?)\s*(?:=|:)\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^,;#}\]\r\n]+)"#,
+        options: [.caseInsensitive]
+    )
+    private static let camelCaseBoundaryExpression = try! NSRegularExpression(
+        pattern: #"(?<=[A-Z])(?=[A-Z][a-z])|(?<=[a-z0-9])(?=[A-Z])|[^A-Za-z0-9]+"#
+    )
+
+    private static func redactSecrets(in text: String) -> String {
+        let source = text as NSString
+        let matches = secretAssignmentExpression.matches(in: text, range: NSRange(location: 0, length: source.length))
+        guard !matches.isEmpty else { return text }
+
+        let redacted = NSMutableString(string: text)
+        for match in matches.reversed() where match.numberOfRanges >= 3 {
+            let key = source.substring(with: match.range(at: 1))
+            guard isSecretField(key) else { continue }
+            let valueRange = match.range(at: 2)
+            let value = source.substring(with: valueRange)
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+
+            let trailingWhitespace = String(value.reversed().prefix(while: { $0.isWhitespace }).reversed())
+            let placeholder: String
+            if trimmed.first == "\"", trimmed.last == "\"" {
+                placeholder = "\"[REDACTED]\""
+            } else if trimmed.first == "'", trimmed.last == "'" {
+                placeholder = "'[REDACTED]'"
+            } else {
+                placeholder = "[REDACTED]"
+            }
+            redacted.replaceCharacters(in: valueRange, with: placeholder + trailingWhitespace)
+        }
+        return redacted as String
+    }
+
+    private static func isSecretField(_ rawKey: String) -> Bool {
+        let key = rawKey.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+        let words = camelCaseBoundaryExpression.stringByReplacingMatches(
+            in: key,
+            range: NSRange(location: 0, length: (key as NSString).length),
+            withTemplate: " "
+        ).lowercased().split(separator: " ")
+        let sensitiveWords: Set<String> = ["password", "passwd", "pwd", "token", "tokens", "secret", "secrets", "key", "keys", "credential", "credentials"]
+        return words.contains { sensitiveWords.contains(String($0)) }
     }
 
     func addImage(_ data: Data) {

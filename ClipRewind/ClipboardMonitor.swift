@@ -124,7 +124,14 @@ final class ClipboardMonitor {
                   let tiff = image.tiffRepresentation {
             store.addImage(tiff)
         } else if let text = pasteboard.string(forType: .string) {
-            store.addText(text)
+            let capturedText = store.addText(text)
+            if capturedText != text {
+                pasteboard.clearContents()
+                pasteboard.setString(capturedText, forType: .string)
+                lastChangeCount = pasteboard.changeCount
+                ignoredChangeCount = lastChangeCount
+                ClipRewindDiagnostics.log("clipboard.redacted count=\(lastChangeCount)")
+            }
         }
     }
 
