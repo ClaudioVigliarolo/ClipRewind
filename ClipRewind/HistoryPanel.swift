@@ -930,7 +930,7 @@ private struct EntryCard: View {
                 .fill(selected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.035))
                 .overlay {
                     RoundedRectangle(cornerRadius: 13)
-                        .strokeBorder(dragStartIndex != nil ? Color.accentColor.opacity(0.8) : (selected ? Color.accentColor.opacity(0.65) : .clear), lineWidth: 1.5)
+                        .strokeBorder(selected ? Color.accentColor.opacity(0.65) : .clear, lineWidth: 1.5)
                 }
                 .shadow(color: .black.opacity(dragStartIndex != nil ? 0.18 : 0), radius: 8, y: 3)
         }
