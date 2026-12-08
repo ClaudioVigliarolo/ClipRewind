@@ -1035,7 +1035,14 @@ private struct EntryCard: View {
     }
 
     private var tooltipText: String? {
-        if entry.kind == .files { return cardPath }
+        if entry.kind == .files {
+            let files = entry.files ?? []
+            guard !files.isEmpty else { return nil }
+            return files.map { file in
+                let path = file.resolvedURL?.path ?? file.originalPath
+                return "Name: \(file.displayName)\nPath: \(path)"
+            }.joined(separator: "\n\n")
+        }
         guard entry.kind == .text, let text = entry.text else { return nil }
         let nsText = text as NSString
         let matches = Self.wordExpression.matches(in: text, range: NSRange(location: 0, length: nsText.length))
@@ -1053,7 +1060,7 @@ private struct EntryCard: View {
         guard tooltipText != nil else { return }
         if hovering {
             tooltipTask = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled, isCardHovered else { return }
                 withAnimation(.easeOut(duration: 0.12)) { isTooltipVisible = true }
             }
