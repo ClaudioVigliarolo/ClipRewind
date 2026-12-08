@@ -1,5 +1,7 @@
 # ClipRewind
 
+<img src="assets/cliprewind-icon.png" width="128" alt="ClipRewind app icon">
+
 **Win+V-style clipboard history for macOS.** Copy text or an image, open ClipRewind, and paste an earlier item back where you were working.
 
 **Download for Mac:** [GitHub Releases](https://github.com/ClaudioVigliarolo/ClipRewind/releases) (the app download will appear with the first release) · **Demo:** coming soon
