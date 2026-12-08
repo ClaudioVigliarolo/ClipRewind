@@ -69,6 +69,7 @@ final class HistoryStore: ObservableObject {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
         let capturedText = UserDefaults.standard.bool(forKey: "ClipRewind2.HideSecrets") ? Self.redactSecrets(in: text) : text
         let hash = digest(Data(capturedText.utf8))
+        guard !entries.contains(where: { $0.kind == .text && ($0.contentHash == hash || $0.text == capturedText) }) else { return capturedText }
         entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .text, text: capturedText, imageFilename: nil, thumbnailFilename: nil, files: nil, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
         prune(); save()
         return capturedText
@@ -124,6 +125,7 @@ final class HistoryStore: ObservableObject {
     func addImage(_ data: Data) {
         guard let image = NSImage(data: data), let tiff = image.tiffRepresentation else { return }
         let hash = digest(tiff)
+        guard !entries.contains(where: { $0.kind == .image && $0.contentHash == hash }) else { return }
         let id = UUID().uuidString
         let name = "\(id).tiff"
         let thumbnailName = "\(id)-thumb.jpg"
@@ -146,6 +148,14 @@ final class HistoryStore: ObservableObject {
             return ClipboardFileReference(bookmarkData: data, originalPath: url.path)
         }
         guard !files.isEmpty else { return }
+        let paths = Set(files.map { URL(fileURLWithPath: $0.originalPath).standardizedFileURL.path })
+        guard !entries.contains(where: { existing in
+            guard existing.kind == .files, let existingFiles = existing.files else { return false }
+            let existingPaths = Set(existingFiles.map {
+                ($0.resolvedURL ?? URL(fileURLWithPath: $0.originalPath)).standardizedFileURL.path
+            })
+            return existingPaths == paths
+        }) else { return }
         entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .files, text: nil, imageFilename: nil, thumbnailFilename: nil, files: files, contentHash: nil, pinned: false), at: unpinnedInsertionIndex)
         prune(); save()
     }
