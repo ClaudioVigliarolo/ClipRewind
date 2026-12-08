@@ -2,6 +2,7 @@
 DerivedData/
 build/
 dist/
+/releases/
 *.xcuserstate
 xcuserdata/
 *.xccheckout

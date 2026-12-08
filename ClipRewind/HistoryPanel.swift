@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import ApplicationServices
 import Carbon
-@preconcurrency import UserNotifications
 
 private final class HistoryPanel: NSPanel {
     var onKeyDown: ((NSEvent) -> Bool)?
@@ -455,22 +454,15 @@ final class HistoryPanelController: NSObject {
         let restored = monitor.restore(entry)
         let target = previousApp
         ClipRewindDiagnostics.log("paste.restore result=\(restored) target=\(target?.bundleIdentifier ?? "none") accessibility=\(AXIsProcessTrusted())")
-        if UserDefaults.standard.bool(forKey: "ClipRewind2.CloseOnPaste") {
-            dismiss()
-        }
         guard restored else { return }
         guard AccessibilityPermission.isGranted else {
             _ = AccessibilityPermission.requestOnceIfNeeded()
             ClipRewindDiagnostics.log("paste.skipped reason=accessibility_permission_missing manual_paste_available=true")
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { authorized, _ in
-                guard authorized else { return }
-                let content = UNMutableNotificationContent()
-                content.title = "Clipboard item ready"
-                content.body = "Accessibility is off. Press Command–V to paste the selected item."
-                let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-                UNUserNotificationCenter.current().add(request)
-            }
+            keyboardState.showingAccessibilityAlert = true
             return
+        }
+        if UserDefaults.standard.bool(forKey: "ClipRewind2.CloseOnPaste") {
+            dismiss()
         }
         let activationResult = target?.activate(options: []) ?? false
         ClipRewindDiagnostics.log("paste.activate result=\(activationResult) targetActive=\(target?.isActive ?? false)")
@@ -493,6 +485,7 @@ final class HistoryPanelController: NSObject {
 private final class PanelKeyboardState: ObservableObject {
     @Published private(set) var selectedID: UUID?
     @Published var showingSettings = false
+    @Published var showingAccessibilityAlert = false
     private let store: HistoryStore
     var onPaste: ((ClipboardEntry) -> Void)?
     var onDismiss: (() -> Void)?
@@ -554,6 +547,17 @@ private struct HistoryPanelView: View {
         }
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.25), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 20))
+        .alert("Accessibility Access Needed", isPresented: $keyboardState.showingAccessibilityAlert) {
+            Button("Open System Settings") {
+                onDismiss()
+                AccessibilityPermission.openSettings()
+            }
+            Button("Paste Manually", role: .cancel) {
+                onDismiss()
+            }
+        } message: {
+            Text("The selected item is on your clipboard, but macOS needs Accessibility access to paste it automatically. Enable ClipRewind under System Settings → Privacy & Security → Accessibility. You can paste manually with Command–V.")
+        }
         .onHover(perform: onPanelHover)
         .simultaneousGesture(TapGesture().onEnded { onActivity() })
         .simultaneousGesture(
