@@ -965,8 +965,10 @@ private struct EntryCard: View {
             writers = [text as NSString]
             dragImage = NSImage(systemSymbolName: "doc.text", accessibilityDescription: "Text") ?? NSImage(size: NSSize(width: 32, height: 32))
         case .image:
-            guard let data = store.imageData(for: entry), let image = NSImage(data: data) else { return false }
-            writers = [image]
+            guard let data = store.imageData(for: entry),
+                  let image = NSImage(data: data),
+                  let imageItem = ClipboardImagePasteboardItem.make(data: data) else { return false }
+            writers = [imageItem]
             dragImage = image
         case .files:
             let urls = store.fileURLs(for: entry)

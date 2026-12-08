@@ -149,20 +149,26 @@ final class HistoryStore: ObservableObject {
         }
         guard !files.isEmpty else { return }
         let paths = Set(files.map { URL(fileURLWithPath: $0.originalPath).standardizedFileURL.path })
-        guard !entries.contains(where: { existing in
+        if let duplicateIndex = entries.firstIndex(where: { existing in
             guard existing.kind == .files, let existingFiles = existing.files else { return false }
             let existingPaths = Set(existingFiles.map {
                 ($0.resolvedURL ?? URL(fileURLWithPath: $0.originalPath)).standardizedFileURL.path
             })
             return existingPaths == paths
-        }) else { return }
+        }) {
+            // Keep the existing history row, but refresh its bookmarks from this
+            // copy so a stale file reference does not break later paste or drag.
+            entries[duplicateIndex].files = files
+            save()
+            return
+        }
         entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .files, text: nil, imageFilename: nil, thumbnailFilename: nil, files: files, contentHash: nil, pinned: false), at: unpinnedInsertionIndex)
         prune(); save()
     }
 
     func fileURLs(for entry: ClipboardEntry) -> [URL] {
         (entry.files ?? []).compactMap { file in
-            if let resolved = file.resolvedURL { return resolved }
+            if let resolved = file.resolvedURL, FileManager.default.fileExists(atPath: resolved.path) { return resolved }
             let original = URL(fileURLWithPath: file.originalPath)
             return FileManager.default.fileExists(atPath: original.path) ? original : nil
         }
@@ -170,7 +176,12 @@ final class HistoryStore: ObservableObject {
 
     func fileIcon(for entry: ClipboardEntry, at index: Int) -> NSImage? {
         guard let file = entry.files?.dropFirst(index).first else { return nil }
-        return NSWorkspace.shared.icon(forFile: file.resolvedURL?.path ?? file.originalPath)
+        let url = file.resolvedURL ?? URL(fileURLWithPath: file.originalPath)
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            return NSWorkspace.shared.icon(for: UTType.folder)
+        }
+        return NSWorkspace.shared.icon(forFile: url.path)
     }
 
     func imageURL(for entry: ClipboardEntry) -> URL? { entry.imageFilename.map { directory.appendingPathComponent($0) } }

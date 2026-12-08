@@ -3,6 +3,18 @@ import ApplicationServices
 import os
 import UniformTypeIdentifiers
 
+enum ClipboardImagePasteboardItem {
+    static func make(data: Data) -> NSPasteboardItem? {
+        let item = NSPasteboardItem()
+        item.setData(data, forType: .tiff)
+        if let bitmap = NSBitmapImageRep(data: data),
+           let pngData = bitmap.representation(using: .png, properties: [:]) {
+            item.setData(pngData, forType: .png)
+        }
+        return item
+    }
+}
+
 enum ClipRewindDiagnostics {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.claudio.cliprewind", category: "diagnostics")
     private static let formatter = ISO8601DateFormatter()
@@ -148,18 +160,14 @@ final class ClipboardMonitor {
         case .text:
             if let text = entry.text { restored = pasteboard.setString(text, forType: .string) }
         case .image:
-            if let data = store.imageData(for: entry), NSImage(data: data) != nil {
-                let imageItem = NSPasteboardItem()
-                imageItem.setData(data, forType: .tiff)
-                if let bitmap = NSBitmapImageRep(data: data),
-                   let pngData = bitmap.representation(using: .png, properties: [:]) {
-                    imageItem.setData(pngData, forType: .png)
-                }
+            if let data = store.imageData(for: entry), NSImage(data: data) != nil,
+               let imageItem = ClipboardImagePasteboardItem.make(data: data) {
                 restored = pasteboard.writeObjects([imageItem])
                 ClipRewindDiagnostics.log("clipboard.restore image_representations tiff=true png=\(imageItem.data(forType: .png) != nil)")
             }
         case .files:
             restored = pasteboard.writeObjects(fileURLs as [NSURL])
+            ClipRewindDiagnostics.log("clipboard.restore file_urls count=\(fileURLs.count) pathsExist=\(fileURLs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })")
         }
         lastChangeCount = pasteboard.changeCount
         ignoredChangeCount = lastChangeCount
