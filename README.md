@@ -13,6 +13,8 @@
 
 ## Install and paste
 
+**First launch:** This build isn’t notarized because I haven’t enrolled in Apple’s Developer Program ($99/year). If macOS blocks ClipRewind, try opening it once, then go to **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway**, and confirm **Open**. Apple says this option appears after you try to open the app and is available for about an hour. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
 1. Download the ZIP from [GitHub Releases](https://github.com/ClaudioVigliarolo/ClipRewind/releases), unzip it, and move `ClipRewind.app` to Applications.
 2. Open ClipRewind from the menu bar. The default shortcut is **⌃V**; **⌥⌘V** and a custom shortcut are available in Settings.
 3. To paste automatically, enable ClipRewind under **System Settings → Privacy & Security → Accessibility**. Without that permission, selecting an item puts it on the clipboard so you can press **⌘V** yourself.
@@ -34,8 +36,6 @@
 1. Open `ClipRewind.xcodeproj` in Xcode.
 2. Select the **ClipRewind** scheme and your Mac as the run destination.
 3. Choose **Product → Run**.
-
-The project is configured for Apple Silicon, macOS 14.0+, version **0.1.0**, build **1**. See [RELEASING.md](RELEASING.md) for the signing, notarization, packaging, versioning, and first-release checklist.
 
 ## Demo
 
