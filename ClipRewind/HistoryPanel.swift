@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import ApplicationServices
 import Carbon
+import QuickLookThumbnailing
 
 private final class HistoryPanel: NSPanel {
     var onKeyDown: ((NSEvent) -> Bool)?
@@ -556,7 +557,7 @@ private struct HistoryPanelView: View {
                 onDismiss()
             }
         } message: {
-            Text("The selected item is on your clipboard, but macOS needs Accessibility access to paste it automatically. Enable ClipRewind under System Settings → Privacy & Security → Accessibility. You can paste manually with Command–V.")
+            Text("ClipRewind can’t verify Accessibility access for the copy that’s currently running. In System Settings → Privacy & Security → Accessibility, make sure the enabled ClipRewind is the same copy you opened. If access is already enabled, quit and reopen that copy. The selected item is still on your clipboard, so you can paste manually with Command–V.")
         }
         .onHover(perform: onPanelHover)
         .simultaneousGesture(TapGesture().onEnded { onActivity() })
@@ -776,6 +777,47 @@ private struct DragSourceViewCapture: NSViewRepresentable {
     func updateNSView(_ nsView: ClipboardDragSourceView, context: Context) {}
 }
 
+@MainActor
+private final class FileMediaThumbnailLoader: ObservableObject {
+    @Published private(set) var image: NSImage?
+    private var requestedURL: URL?
+
+    func load(_ url: URL) {
+        guard requestedURL != url else { return }
+        requestedURL = url
+        image = nil
+        let request = QLThumbnailGenerator.Request(
+            fileAt: url,
+            size: CGSize(width: 128, height: 128),
+            scale: 2,
+            representationTypes: .thumbnail
+        )
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] representation, _ in
+            guard let thumbnail = representation?.nsImage else { return }
+            Task { @MainActor [weak self] in
+                guard self?.requestedURL == url else { return }
+                self?.image = thumbnail
+            }
+        }
+    }
+}
+
+private struct FileMediaThumbnail: View {
+    let url: URL
+    let fallback: NSImage
+    @StateObject private var loader = FileMediaThumbnailLoader()
+
+    var body: some View {
+        Image(nsImage: loader.image ?? fallback)
+            .resizable()
+            .aspectRatio(contentMode: .fill)
+            .frame(width: 58, height: 52)
+            .clipShape(RoundedRectangle(cornerRadius: 9))
+            .onAppear { loader.load(url) }
+            .onChange(of: url) { _, newURL in loader.load(newURL) }
+    }
+}
+
 private struct EntryCard: View {
     let entry: ClipboardEntry
     let selected: Bool
@@ -830,8 +872,10 @@ private struct EntryCard: View {
     private var cardRow: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
-                if entry.kind == .image, let url = store.thumbnailURL(for: entry), let image = NSImage(contentsOf: url) {
+                if entry.kind == .image, let image = store.previewImage(for: entry) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill).frame(width: 58, height: 52).clipShape(RoundedRectangle(cornerRadius: 9))
+                } else if entry.kind == .files, let url = store.mediaPreviewURL(for: entry, at: 0) {
+                    FileMediaThumbnail(url: url, fallback: store.fileIcon(for: entry, at: 0) ?? NSImage(size: NSSize(width: 58, height: 52)))
                 } else if entry.kind == .files, let icon = store.fileIcon(for: entry, at: 0) {
                     Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit).frame(width: 38, height: 38).clipShape(RoundedRectangle(cornerRadius: 8))
                 } else {

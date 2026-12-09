@@ -23,6 +23,7 @@
 
 - ⌨️ **Open and paste with your keyboard** — bring up history with a shortcut, move between clips with the arrow keys, and press Return to paste. Choose a shortcut preset or record your own. Automatic paste uses Accessibility access; without it, the selected clip is ready for ⌘V.
 - 📝 **Keep text and images handy** — revisit copied text, images, and screenshots without switching back to the app you copied them from. Screenshot files saved in macOS’s screenshot folder are also picked up while ClipRewind is running.
+- 🖼️ **Preview image and video files** — copied JPEGs, PNGs, and supported video files show a Quick Look thumbnail in history, so you can recognize media before pasting or dragging it.
 - 📂 **Bring back entire file selections** — optionally track copied files and folders from Finder. A multi-file or folder selection stays together as one history item, ready to paste or drag out later.
 - 🖱️ **Drag clips straight into your work** — drag text, images, files, or folders from history into another app or Finder.
 - ↕️ **Arrange the clips you care about** — drag items into your preferred order, pin important clips to the top, and delete items you no longer need.

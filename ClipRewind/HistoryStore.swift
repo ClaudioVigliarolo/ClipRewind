@@ -131,14 +131,25 @@ final class HistoryStore: ObservableObject {
         let thumbnailName = "\(id)-thumb.jpg"
         do {
             try tiff.write(to: directory.appendingPathComponent(name), options: .atomic)
-            if let source = CGImageSourceCreateWithData(tiff as CFData, nil),
-               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 480] as CFDictionary),
-               let destination = CGImageDestinationCreateWithURL(directory.appendingPathComponent(thumbnailName) as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
+            let thumbnailURL = directory.appendingPathComponent(thumbnailName)
+            var savedThumbnailName: String?
+            if let source = CGImageSourceCreateWithData(data as CFData, nil),
+               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 480,
+                    kCGImageSourceCreateThumbnailWithTransform: true
+               ] as CFDictionary),
+               let destination = CGImageDestinationCreateWithURL(thumbnailURL as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
                 CGImageDestinationAddImage(destination, thumbnail, [kCGImageDestinationLossyCompressionQuality: 0.78] as CFDictionary)
-                CGImageDestinationFinalize(destination)
+                if CGImageDestinationFinalize(destination) {
+                    savedThumbnailName = thumbnailName
+                } else {
+                    try? FileManager.default.removeItem(at: thumbnailURL)
+                }
             }
+            if savedThumbnailName == nil { ClipRewindDiagnostics.log("image.thumbnail failed sourceBytes=\(data.count)") }
+            entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .image, text: nil, imageFilename: name, thumbnailFilename: savedThumbnailName, files: nil, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
         } catch { return }
-        entries.insert(ClipboardEntry(id: UUID(), createdAt: Date(), kind: .image, text: nil, imageFilename: name, thumbnailFilename: thumbnailName, files: nil, contentHash: hash, pinned: false), at: unpinnedInsertionIndex)
         prune(); save()
     }
 
@@ -174,6 +185,13 @@ final class HistoryStore: ObservableObject {
         }
     }
 
+    func mediaPreviewURL(for entry: ClipboardEntry, at index: Int) -> URL? {
+        guard let url = fileURLs(for: entry).dropFirst(index).first,
+              let type = UTType(filenameExtension: url.pathExtension),
+              type.conforms(to: .image) || type.conforms(to: .movie) else { return nil }
+        return url
+    }
+
     func fileIcon(for entry: ClipboardEntry, at index: Int) -> NSImage? {
         guard let file = entry.files?.dropFirst(index).first else { return nil }
         let url = file.resolvedURL ?? URL(fileURLWithPath: file.originalPath)
@@ -187,6 +205,12 @@ final class HistoryStore: ObservableObject {
     func imageURL(for entry: ClipboardEntry) -> URL? { entry.imageFilename.map { directory.appendingPathComponent($0) } }
     func thumbnailURL(for entry: ClipboardEntry) -> URL? { entry.thumbnailFilename.map { directory.appendingPathComponent($0) } }
     func imageData(for entry: ClipboardEntry) -> Data? { imageURL(for: entry).flatMap { try? Data(contentsOf: $0) } }
+    func previewImage(for entry: ClipboardEntry) -> NSImage? {
+        if let thumbnailURL = thumbnailURL(for: entry), let thumbnail = NSImage(contentsOf: thumbnailURL) {
+            return thumbnail
+        }
+        return imageData(for: entry).flatMap(NSImage.init(data:))
+    }
 
     func togglePin(_ entry: ClipboardEntry) {
         guard let i = entries.firstIndex(where: { $0.id == entry.id }) else { return }
