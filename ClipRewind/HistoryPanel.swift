@@ -30,7 +30,11 @@ final class HistoryPanelController: NSObject {
     private let keyboardState: PanelKeyboardState
     private var panel: HistoryPanel!
     private var previousApp: NSRunningApplication?
+    private var previousFocusedElement: AXUIElement?
+    private var previousFocusedRole: String?
     private var lastExternalApp: NSRunningApplication?
+    private var lastExternalFocusedElement: AXUIElement?
+    private var lastExternalFocusedRole: String?
     private var workspaceObserver: NSObjectProtocol?
     private var idleCloseTask: Task<Void, Never>?
     private var pointerIsInsidePanel = false
@@ -53,7 +57,13 @@ final class HistoryPanelController: NSObject {
         ) { [weak self] notification in
             guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   application.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-            Task { @MainActor in self?.lastExternalApp = application }
+            Task { @MainActor in
+                guard let self else { return }
+                self.lastExternalApp = application
+                self.lastExternalFocusedElement = self.focusedElement(for: application)
+                self.lastExternalFocusedRole = self.accessibilityRole(of: self.lastExternalFocusedElement)
+                ClipRewindDiagnostics.log("target.refresh bundle=\(application.bundleIdentifier ?? "none") pid=\(application.processIdentifier) focusRole=\(self.lastExternalFocusedRole ?? "unknown")")
+            }
         }
         keyboardState.onPaste = { [weak self] entry in self?.paste(entry) }
         keyboardState.onDismiss = { [weak self] in self?.dismiss() }
@@ -139,6 +149,8 @@ final class HistoryPanelController: NSObject {
         panel.alphaValue = 1
         panel.orderOut(nil)
         previousApp = nil
+        previousFocusedElement = nil
+        previousFocusedRole = nil
         keyboardState.showingSettings = false
     }
 
@@ -196,7 +208,28 @@ final class HistoryPanelController: NSObject {
             lastExternalApp = frontmost
         }
         previousApp = lastExternalApp
-        ClipRewindDiagnostics.log("target.capture bundle=\(previousApp?.bundleIdentifier ?? "none") pid=\(previousApp?.processIdentifier ?? 0) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+        previousFocusedElement = focusedElement(for: previousApp)
+        previousFocusedRole = accessibilityRole(of: previousFocusedElement)
+        lastExternalFocusedElement = previousFocusedElement
+        lastExternalFocusedRole = previousFocusedRole
+        ClipRewindDiagnostics.log("target.capture bundle=\(previousApp?.bundleIdentifier ?? "none") pid=\(previousApp?.processIdentifier ?? 0) focusRole=\(previousFocusedRole ?? "unknown") frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+    }
+
+    private func focusedElement(for application: NSRunningApplication?) -> AXUIElement? {
+        guard AXIsProcessTrusted(), let application else { return nil }
+        let appElement = AXUIElementCreateApplication(application.processIdentifier)
+        _ = AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+              let value else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    private func accessibilityRole(of element: AXUIElement?) -> String? {
+        guard let element else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) == .success else { return nil }
+        return value as? String
     }
 
     private func preferredPanelOrigin() -> NSPoint {
@@ -452,8 +485,17 @@ final class HistoryPanelController: NSObject {
 
     private func paste(_ entry: ClipboardEntry) {
         ClipRewindDiagnostics.log("paste.begin entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue)")
+        if let frontmost = NSWorkspace.shared.frontmostApplication,
+           frontmost.bundleIdentifier != Bundle.main.bundleIdentifier {
+            lastExternalApp = frontmost
+        }
+        let target = lastExternalApp ?? previousApp
+        previousApp = target
+        let usesLatestTargetSnapshot = target?.processIdentifier == lastExternalApp?.processIdentifier
+        let targetFocusedElement = usesLatestTargetSnapshot ? lastExternalFocusedElement : previousFocusedElement
+        let targetFocusedRole = usesLatestTargetSnapshot ? lastExternalFocusedRole : previousFocusedRole
+        ClipRewindDiagnostics.log("paste.target_capture bundle=\(target?.bundleIdentifier ?? "none") pid=\(target?.processIdentifier ?? 0) focusRole=\(targetFocusedRole ?? "unknown") snapshot=\(usesLatestTargetSnapshot ? "latest_app_activation" : "panel_open") frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
         let restored = monitor.restore(entry)
-        let target = previousApp
         ClipRewindDiagnostics.log("paste.restore result=\(restored) target=\(target?.bundleIdentifier ?? "none") accessibility=\(AXIsProcessTrusted())")
         guard restored else { return }
         guard AccessibilityPermission.isGranted else {
@@ -462,21 +504,46 @@ final class HistoryPanelController: NSObject {
             keyboardState.showingAccessibilityAlert = true
             return
         }
-        if UserDefaults.standard.bool(forKey: "ClipRewind2.CloseOnPaste") {
-            dismiss()
-        }
-        let activationResult = target?.activate(options: []) ?? false
-        ClipRewindDiagnostics.log("paste.activate result=\(activationResult) targetActive=\(target?.isActive ?? false)")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            let source = CGEventSource(stateID: .hidSystemState)
-            let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
-            let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
-            down?.flags = .maskCommand
-            up?.flags = .maskCommand
-            ClipRewindDiagnostics.log("paste.event created=\(down != nil && up != nil) targetActive=\(target?.isActive ?? false) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
-            down?.post(tap: .cghidEventTap)
-            up?.post(tap: .cghidEventTap)
-            ClipRewindDiagnostics.log("paste.event posted=true")
+        let closePanel = UserDefaults.standard.bool(forKey: "ClipRewind2.CloseOnPaste")
+        // Let the row's click finish before hiding the nonactivating panel.
+        // Hiding it during the click can send that click to the window below.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            if closePanel { self?.dismiss() }
+            let activationResult = target?.activate(options: []) ?? false
+            if !closePanel {
+                self?.panel.resignKey()
+                ClipRewindDiagnostics.log("paste.panel_resign_key visible=\(self?.panel.isVisible ?? false) key=\(self?.panel.isKeyWindow ?? false)")
+            }
+            ClipRewindDiagnostics.log("paste.activate result=\(activationResult) targetActive=\(target?.isActive ?? false)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                if let targetFocusedElement,
+                   ["AXTextField", "AXTextArea", "AXComboBox", "AXWebArea"].contains(targetFocusedRole ?? "") {
+                    let focusResult = AXUIElementSetAttributeValue(
+                        targetFocusedElement,
+                        kAXFocusedAttribute as CFString,
+                        kCFBooleanTrue
+                    )
+                    let currentElement = target.flatMap { self?.focusedElement(for: $0) }
+                    let currentRole = self?.accessibilityRole(of: currentElement) ?? "unknown"
+                    ClipRewindDiagnostics.log("paste.focus_restore result=\(focusResult.rawValue) roleBefore=\(targetFocusedRole ?? "unknown") roleAfter=\(currentRole)")
+                } else {
+                    ClipRewindDiagnostics.log("paste.focus_restore skipped role=\(targetFocusedRole ?? "unknown")")
+                }
+                let source = CGEventSource(stateID: .hidSystemState)
+                let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
+                let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
+                down?.flags = .maskCommand
+                up?.flags = .maskCommand
+                if let target {
+                    down?.postToPid(target.processIdentifier)
+                    up?.postToPid(target.processIdentifier)
+                    ClipRewindDiagnostics.log("paste.event created=\(down != nil && up != nil) route=target_pid pid=\(target.processIdentifier) active=\(target.isActive)")
+                } else {
+                    down?.post(tap: .cghidEventTap)
+                    up?.post(tap: .cghidEventTap)
+                    ClipRewindDiagnostics.log("paste.event created=\(down != nil && up != nil) route=global frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+                }
+            }
         }
     }
 
@@ -871,7 +938,12 @@ private struct EntryCard: View {
 
     private var cardRow: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 10) {
+            Button {
+                ClipRewindDiagnostics.log("ui.item_click entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue)")
+                onSelect()
+                onPaste()
+            } label: {
+                HStack(spacing: 10) {
                 if entry.kind == .image, let image = store.previewImage(for: entry) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill).frame(width: 58, height: 52).clipShape(RoundedRectangle(cornerRadius: 9))
                 } else if entry.kind == .files, let url = store.mediaPreviewURL(for: entry, at: 0) {
@@ -904,11 +976,8 @@ private struct EntryCard: View {
             .contentShape(Rectangle())
             .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
             .offset(x: actionsExpanded ? -5 : 0, y: dragOffset)
-            .onTapGesture {
-                ClipRewindDiagnostics.log("ui.item_click entry=\(entry.id.uuidString) kind=\(entry.kind.rawValue)")
-                onSelect()
-                onPaste()
             }
+            .buttonStyle(.plain)
             .simultaneousGesture(DragGesture(minimumDistance: 5)
                 .onChanged { value in
                     guard !actionsExpanded else { return }
