@@ -40,4 +40,4 @@
 
 ## Demo
 
-Video demo coming soon.
+https://www.youtube.com/shorts/4TEG0Rcsn5w
